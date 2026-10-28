@@ -193,33 +193,48 @@ export async function prepareProjectForExport(
   const totalItems = (cloned.mediaItems?.length || 0) + (cloned.timeline?.length || 0);
   let processedItems = 0;
 
-  // 1. Resolve media items
+  // Helper to execute tasks with a bounded concurrency pool (default 3 concurrent workers)
+  const runWithConcurrency = async <T>(
+    items: T[],
+    concurrency: number,
+    fn: (item: T, index: number) => Promise<void>
+  ): Promise<void> => {
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < items.length) {
+        if (options.signal?.aborted) throw new Error('Export cancelled by user.');
+        const currentIdx = nextIndex++;
+        await fn(items[currentIdx], currentIdx);
+      }
+    };
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+    await Promise.all(workers);
+  };
+
+  // 1. Resolve media items with bounded concurrency
   if (Array.isArray(cloned.mediaItems)) {
     const activeMediaItems = cloned.mediaItems.filter(
       item => referencedMediaIds.size === 0 || referencedMediaIds.has(item.id) || (item.mediaId && referencedMediaIds.has(item.mediaId))
     );
 
-    for (let i = 0; i < activeMediaItems.length; i++) {
-      if (options.signal?.aborted) throw new Error('Export cancelled by user.');
-      const item = activeMediaItems[i];
-      options.onProgress?.(`Processing media asset ${i + 1}/${activeMediaItems.length}`, Math.round((processedItems / Math.max(1, totalItems)) * 80));
+    await runWithConcurrency(activeMediaItems, 3, async (item, i) => {
       await resolveMediaItem(item, item.name || `Media Item ${i + 1}`, shouldOptimize, options.signal);
       processedItems++;
-    }
+      options.onProgress?.(`Processing media asset ${processedItems}/${totalItems}`, Math.round((processedItems / Math.max(1, totalItems)) * 80));
+    });
     cloned.mediaItems = activeMediaItems;
   }
 
-  // 2. Resolve timeline items
+  // 2. Resolve timeline items with bounded concurrency
   if (Array.isArray(cloned.timeline)) {
-    for (let i = 0; i < cloned.timeline.length; i++) {
-      if (options.signal?.aborted) throw new Error('Export cancelled by user.');
-      const step = cloned.timeline[i];
+    await runWithConcurrency(cloned.timeline, 3, async (step, i) => {
       if (step.media) {
         const stepTitle = step.media.name || (step as any).title || `Slide ${i + 1} Media`;
         await resolveMediaItem(step.media, stepTitle, shouldOptimize, options.signal);
         processedItems++;
+        options.onProgress?.(`Processing media asset ${processedItems}/${totalItems}`, Math.round((processedItems / Math.max(1, totalItems)) * 80));
       }
-    }
+    });
   }
 
   // 3. Resolve quiz images (Click an image hotspots)
@@ -368,44 +383,56 @@ export async function exportCourseToWebZip(
   options.onProgress?.('Generating standalone HTML...', 70);
   const htmlContent = generateStandalonePlayerHtml(preparedProject, options);
 
-  const zip = new JSZip();
-  // Compress HTML/JSON metadata with standard DEFLATE
-  zip.file('index.html', htmlContent, { compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  zip.file(
-    'course_data.json',
-    JSON.stringify(
-      {
-        title: preparedProject.title,
-        id: preparedProject.id,
-        createdAt: preparedProject.createdAt,
-        lastModified: preparedProject.lastModified,
-        timeline: preparedProject.timeline,
-        quizActivities: preparedProject.quizActivities,
-        mediaCount: preparedProject.mediaItems?.length || 0,
-      },
-      null,
-      2
-    ),
-    { compression: 'DEFLATE', compressionOptions: { level: 6 } }
+  const courseDataJson = JSON.stringify(
+    {
+      title: preparedProject.title,
+      id: preparedProject.id,
+      createdAt: preparedProject.createdAt,
+      lastModified: preparedProject.lastModified,
+      timeline: preparedProject.timeline,
+      quizActivities: preparedProject.quizActivities,
+      mediaCount: preparedProject.mediaItems?.length || 0,
+    },
+    null,
+    2
   );
 
-  zip.file(
-    'README.txt',
-    `=== ${project.title || 'Recall Course'} Web Package ===\n\n` +
-      `HOW TO RUN OFFLINE:\n` +
-      `1. Double-click "index.html" in this folder.\n` +
-      `2. The course will open and run completely locally in your default web browser.\n\n` +
-      `HOW TO HOST ONLINE:\n` +
-      `1. Upload the contents of this zip folder to any web server, intranet, or static hosting service.\n` +
-      `2. Point learners to your domain/index.html.\n\n` +
-      `Generated with Recall Course Authoring System.\n`
-  );
+  const readmeContent = `=== ${project.title || 'Recall Course'} Web Package ===\n\n` +
+    `HOW TO RUN OFFLINE:\n` +
+    `1. Double-click "index.html" in this folder.\n` +
+    `2. The course will open and run completely locally in your default web browser.\n\n` +
+    `HOW TO HOST ONLINE:\n` +
+    `1. Upload the contents of this zip folder to any web server, intranet, or static hosting service.\n` +
+    `2. Point learners to your domain/index.html.\n\n` +
+    `Generated with Recall Course Authoring System.\n`;
 
   options.onProgress?.('Building ZIP package...', 85);
 
-  const base64Zip = await zip.generateAsync(
+  // 1. Try Rust-native streaming zip creation (Zero V8 heap buffer duplication)
+  try {
+    await invoke<boolean>('export_web_package_zip', {
+      targetPath,
+      files: [
+        { name: 'index.html', content: htmlContent },
+        { name: 'course_data.json', content: courseDataJson },
+        { name: 'README.txt', content: readmeContent },
+      ],
+    });
+    options.onProgress?.('Export complete', 100);
+    return { success: true, filePath: targetPath };
+  } catch (rustErr) {
+    console.warn('Rust-native zip export fallback to JSZip:', rustErr);
+  }
+
+  // 2. Browser / non-Tauri fallback using JSZip
+  const zip = new JSZip();
+  zip.file('index.html', htmlContent, { compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  zip.file('course_data.json', courseDataJson, { compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  zip.file('README.txt', readmeContent);
+
+  const zipBytes = await zip.generateAsync(
     {
-      type: 'base64',
+      type: 'uint8array',
       compression: 'DEFLATE',
       compressionOptions: { level: 6 },
     },
@@ -415,10 +442,22 @@ export async function exportCourseToWebZip(
   );
 
   options.onProgress?.('Saving package to disk...', 96);
-  await invoke<boolean>('save_binary_file', {
-    filePath: targetPath,
-    base64Content: base64Zip,
-  });
+  try {
+    await invoke<boolean>('save_binary_bytes', {
+      filePath: targetPath,
+      data: Array.from(zipBytes),
+    });
+  } catch {
+    let binary = '';
+    const len = zipBytes.byteLength;
+    for (let i = 0; i < len; i++) {
+      binary += String.fromCharCode(zipBytes[i]);
+    }
+    await invoke<boolean>('save_binary_file', {
+      filePath: targetPath,
+      base64Content: btoa(binary),
+    });
+  }
 
   options.onProgress?.('Export complete', 100);
   return { success: true, filePath: targetPath };

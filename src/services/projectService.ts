@@ -52,19 +52,46 @@ export function getMediaThumbnail(mediaId: string): string | undefined {
   return thumbnailRegistry.get(mediaId);
 }
 
+export function releaseMediaThumbnail(mediaId: string) {
+  thumbnailRegistry.delete(mediaId);
+}
+
+export function clearThumbnailRegistry() {
+  thumbnailRegistry.clear();
+}
+
+export function registerObjectUrl(key: string, url: string) {
+  const existing = objectUrlRegistry.get(key);
+  if (existing && existing !== url) {
+    try {
+      URL.revokeObjectURL(existing);
+    } catch {}
+  }
+  objectUrlRegistry.set(key, url);
+}
+
 export function releaseObjectUrl(key: string) {
   const existing = objectUrlRegistry.get(key);
   if (existing) {
-    URL.revokeObjectURL(existing);
+    try {
+      URL.revokeObjectURL(existing);
+    } catch {}
     objectUrlRegistry.delete(key);
   }
 }
 
 export function clearObjectUrlRegistry() {
   for (const [, url] of objectUrlRegistry.entries()) {
-    URL.revokeObjectURL(url);
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
   }
   objectUrlRegistry.clear();
+}
+
+export function clearAllMediaRegistries() {
+  clearObjectUrlRegistry();
+  clearThumbnailRegistry();
 }
 
 /**

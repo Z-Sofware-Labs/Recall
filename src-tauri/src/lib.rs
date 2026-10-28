@@ -17,6 +17,8 @@ pub fn run() {
       office::convert_pptx_to_slides,
       project::save_project_file,
       project::save_binary_file,
+      project::save_binary_bytes,
+      project::export_web_package_zip,
       project::load_project_file,
       project::get_default_project_directory,
       project::get_cli_startup_file,
@@ -25,7 +27,6 @@ pub fn run() {
       association::check_recall_file_association,
       association::register_recall_file_association,
       association::unregister_recall_file_association,
-      media::load_media_data_url,
       media::get_media_metadata,
       media::copy_media_file_to_project,
     ])

@@ -48,16 +48,29 @@ export async function downloadImageAsDataUrl(url: string): Promise<string> {
           canvas.height = img.naturalHeight || img.height;
 
           const ctx = canvas.getContext('2d');
-          if (!ctx) return resolve(null);
+          if (!ctx) {
+            canvas.width = 0;
+            canvas.height = 0;
+            img.src = '';
+            return resolve(null);
+          }
 
           ctx.drawImage(img, 0, 0);
-          resolve(canvas.toDataURL('image/png'));
+          const result = canvas.toDataURL('image/png');
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+          resolve(result);
         } catch {
+          img.src = '';
           resolve(null);
         }
       };
 
-      img.onerror = () => resolve(null);
+      img.onerror = () => {
+        img.src = '';
+        resolve(null);
+      };
       img.src = cleanUrl;
     });
 
@@ -116,8 +129,8 @@ export async function optimizeImageDataUrl(
     return dataUrl;
   }
 
-  // If already small (< 64KB base64), skip processing overhead
-  if (dataUrl.length < 65536) {
+  // If already small/compact (< 160KB base64), skip processing overhead and canvas allocations
+  if (dataUrl.length < 163840) {
     return dataUrl;
   }
 
@@ -158,15 +171,23 @@ export async function optimizeImageDataUrl(
 
         const isTransparent = hasImageAlpha(ctx, targetWidth, targetHeight);
 
+        const cleanupResources = () => {
+          canvas.width = 0;
+          canvas.height = 0;
+          img.src = '';
+        };
+
         // Try WebP first (supports alpha and high compression)
         const webpUrl = canvas.toDataURL('image/webp', quality);
         if (webpUrl && webpUrl.startsWith('data:image/webp') && webpUrl.length < dataUrl.length) {
+          cleanupResources();
           return resolve(webpUrl);
         }
 
         // If the image has transparency, DO NOT convert to JPEG! Use PNG fallback
         if (isTransparent) {
           const pngUrl = canvas.toDataURL('image/png');
+          cleanupResources();
           if (pngUrl && pngUrl.length < dataUrl.length) {
             return resolve(pngUrl);
           }
@@ -175,6 +196,7 @@ export async function optimizeImageDataUrl(
 
         // Only convert to JPEG if the image is verified completely opaque
         const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+        cleanupResources();
         if (jpegUrl && jpegUrl.length < dataUrl.length) {
           return resolve(jpegUrl);
         }
@@ -182,11 +204,15 @@ export async function optimizeImageDataUrl(
         // Keep original if neither reduced file size
         resolve(dataUrl);
       } catch {
+        img.src = '';
         resolve(dataUrl);
       }
     };
 
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => {
+      img.src = '';
+      resolve(dataUrl);
+    };
     img.src = dataUrl;
   });
 }
@@ -258,6 +284,8 @@ export async function extractVideoThumbnail(
           if (!thumb || !thumb.startsWith('data:image/webp')) {
             thumb = canvas.toDataURL('image/jpeg', 0.8);
           }
+          canvas.width = 0;
+          canvas.height = 0;
           clearTimeout(timeout);
           cleanup();
           return resolve(thumb);

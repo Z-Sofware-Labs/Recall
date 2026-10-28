@@ -32,30 +32,14 @@ export function generateStandalonePlayerHtml(
 ): string {
   const courseTitle = project.title || 'Interactive Course';
 
-  const clonedProject: ProjectData = JSON.parse(JSON.stringify(project));
-  if (clonedProject.mediaItems) {
-    clonedProject.mediaItems.forEach(m => {
-      if (m.url) m.url = sanitizeMediaUrlForStandalone(m.url);
-      if ((m as any).src) (m as any).src = sanitizeMediaUrlForStandalone((m as any).src);
-    });
-  }
-  if (clonedProject.timeline) {
-    clonedProject.timeline.forEach(item => {
-      if (item.media) {
-        if (item.media.url) item.media.url = sanitizeMediaUrlForStandalone(item.media.url);
-        if ((item.media as any).src) (item.media as any).src = sanitizeMediaUrlForStandalone((item.media as any).src);
-      }
-    });
-  }
-  if (clonedProject.quizActivities) {
-    clonedProject.quizActivities.forEach(q => {
-      if (q.data?.clickAnImage?.imageUrl) {
-        q.data.clickAnImage.imageUrl = sanitizeMediaUrlForStandalone(q.data.clickAnImage.imageUrl);
-      }
-    });
-  }
-
-  const serializedProject = JSON.stringify(clonedProject).replace(/</g, '\\u003c');
+  // Streamlined serialization using a custom replacer to avoid allocating a full duplicate
+  // project tree (JSON.parse(JSON.stringify(project))) into memory simultaneously with the large original project.
+  const serializedProject = JSON.stringify(project, (key, value) => {
+    if ((key === 'url' || key === 'src' || key === 'imageUrl') && typeof value === 'string') {
+      return sanitizeMediaUrlForStandalone(value);
+    }
+    return value;
+  }).replace(/</g, '\\u003c');
   const initialTheme = options.theme || 'auto';
 
   const rawHtml = `<!DOCTYPE html>

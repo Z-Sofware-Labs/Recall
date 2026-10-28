@@ -281,13 +281,8 @@ export default function Dashboard({
   };
 
   const renderInfoPanel = (isMobileOrNarrow: boolean) => (
-    <aside className={isMobileOrNarrow ? "w-full xl:hidden" : "hidden xl:flex xl:w-80 shrink-0 self-stretch flex-col"}>
+    <aside className={isMobileOrNarrow ? "w-full xl:hidden" : "hidden xl:flex xl:w-80 shrink-0 self-stretch flex-col relative z-10"}>
       <div className="relative p-6 sm:p-7 flex flex-col justify-between flex-1 select-none">
-        {/* Subtle watermarked app icon in bottom right */}
-        <div className="absolute -bottom-6 -right-6 w-48 h-48 opacity-[0.07] dark:opacity-[0.06] pointer-events-none overflow-hidden select-none">
-          <img src="/app-icon.png" alt="" className="w-full h-full object-contain filter grayscale" draggable={false} />
-        </div>
-
         <div className="space-y-5 relative z-10">
           {/* Header: App Icon and Title sitting directly on background */}
           <div className="flex items-center gap-3.5">
@@ -303,7 +298,7 @@ export default function Dashboard({
                   Recall
                 </h2>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 bg-blue-600 text-white rounded uppercase shadow-2xs">
-                  v1.3.0
+                  v1.3.1
                 </span>
               </div>
               <p className="text-xs text-blue-700 dark:text-sky-300 font-bold mt-0.5">
@@ -353,7 +348,10 @@ export default function Dashboard({
 
   return (
     <div className="w-full flex flex-col xl:flex-row items-start gap-6">
-      {/* Left/Main Column: Project Workspaces, Actions & Recent History */}
+      {/* Left Info/Brand Panel: shown on the left of the dashboard on wide screens (xl+) */}
+      {renderInfoPanel(false)}
+
+      {/* Main Column: Project Workspaces, Actions & Recent History */}
       <div className="flex-1 min-w-0 space-y-6 w-full">
         {/* Toast / Status Notification */}
         {statusMessage && (
@@ -647,8 +645,15 @@ export default function Dashboard({
       />
       </div>
 
-      {/* Right Column: rendered on the side for wide windows (xl and above) */}
-      {renderInfoPanel(false)}
+      {/* Subtle watermarked app icon placed on the bottom right of the main window */}
+      <div className="fixed bottom-4 right-6 w-64 h-64 lg:w-80 lg:h-80 opacity-[0.06] dark:opacity-[0.05] pointer-events-none overflow-hidden select-none z-0">
+        <img 
+          src="/app-icon.png" 
+          alt="" 
+          className="w-full h-full object-contain filter grayscale" 
+          draggable={false} 
+        />
+      </div>
     </div>
   );
 }

@@ -640,7 +640,7 @@ export default function QuizBuilder({
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0 space-y-2.5 max-w-7xl animate-in fade-in duration-150">
+    <div className="flex flex-col h-full min-h-0 space-y-3 w-full animate-in fade-in duration-150">
       {/* Top Banner / Question Bank Summary */}
       {questionBlocks.length > 0 && (
         <section className="shrink-0 p-3 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 dark:from-blue-950/40 dark:to-indigo-950/40 rounded-xl border border-blue-200 dark:border-blue-800 shadow-xs space-y-2">
@@ -734,13 +734,12 @@ export default function QuizBuilder({
         </div>
 
         {/* 
-          Flexible responsive grid:
-          - Automatically fills available vertical space when window is large.
-          - Each box scales fluidly up to fill the 3 rows.
-          - Enforces minimum width (minmax(210px, 1fr)) and minimum height (min-h-[96px]).
-          - When window shrinks below the floor limit, automatically scrolls cleanly.
+          Two-way dynamic fluid responsive grid:
+          - Automatically scales up smoothly when maximized, and shrinks gracefully when windowed
+          - Uses clamp() for typography and icon sizing to adapt fluidly across all viewport widths
+          - Prevents text clipping and oversized elements in windowed mode while ensuring clarity when maximized
         */}
-        <div className="flex-1 min-h-[320px] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 auto-rows-fr gap-2.5 pb-2">
+        <div className="flex-1 min-h-[300px] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 auto-rows-fr gap-2 sm:gap-2.5 lg:gap-3.5 pb-2 overflow-y-auto">
           {questionTypes
             .filter((q) => !quizSearchQuery || q.name.toLowerCase().includes(quizSearchQuery.toLowerCase()) || q.description.toLowerCase().includes(quizSearchQuery.toLowerCase()))
             .map((q) => {
@@ -749,7 +748,7 @@ export default function QuizBuilder({
               <div
                 key={q.name}
                 onClick={() => handleTypeClick(q.name)}
-                className={`group relative p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-2xs hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col justify-between min-h-[96px] overflow-hidden ${q.borderColor || 'group-hover:border-blue-500/60'}`}
+                className={`group relative p-2.5 sm:p-3 lg:p-4 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl lg:rounded-2xl shadow-2xs hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col justify-between min-h-[96px] sm:min-h-[110px] lg:min-h-[130px] overflow-hidden ${q.borderColor || 'group-hover:border-blue-500/60'}`}
               >
                 {/* Ambient Radial Hover Backlight Glow */}
                 <div
@@ -758,7 +757,7 @@ export default function QuizBuilder({
 
                 {/* Faint Themed Vector Watermark Background */}
                 <div
-                  className={`absolute -right-3 -bottom-3 ${q.textColor || 'text-slate-400'} opacity-[0.06] dark:opacity-[0.09] group-hover:opacity-30 dark:group-hover:opacity-35 transition-all duration-300 group-hover:scale-110 group-hover:-translate-x-1 group-hover:-translate-y-1 pointer-events-none select-none`}
+                  className={`absolute -right-2 -bottom-2 ${q.textColor || 'text-slate-400'} opacity-[0.05] dark:opacity-[0.07] group-hover:opacity-25 dark:group-hover:opacity-30 transition-all duration-300 group-hover:scale-110 group-hover:-translate-x-1 group-hover:-translate-y-1 pointer-events-none select-none`}
                   aria-hidden="true"
                 >
                   {q.svgWatermark}
@@ -766,20 +765,29 @@ export default function QuizBuilder({
 
                 {/* Card Content */}
                 <div className="relative z-10 min-h-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className="p-1.5 sm:p-2 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-lg group-hover:bg-blue-600 group-hover:text-white group-hover:scale-105 transition-all duration-200 shrink-0 shadow-2xs">
-                      <Icon size={16} />
+                  <div className="flex items-center gap-2 lg:gap-2.5 mb-1 lg:mb-1.5">
+                    <div className="p-1.5 lg:p-2 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-lg group-hover:bg-blue-600 group-hover:text-white group-hover:scale-105 transition-all duration-200 shrink-0 shadow-2xs">
+                      <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-[18px] lg:h-[18px]" />
                     </div>
-                    <h4 className={`font-semibold text-slate-900 dark:text-white text-xs sm:text-sm ${q.titleHover || 'group-hover:text-blue-600 dark:group-hover:text-blue-400'} transition-colors truncate`}>
+                    <h4 
+                      className={`font-bold text-slate-900 dark:text-white ${q.titleHover || 'group-hover:text-blue-600 dark:group-hover:text-blue-400'} transition-colors truncate`}
+                      style={{ fontSize: 'clamp(0.78rem, 0.95vw, 1.05rem)' }}
+                    >
                       {q.name}
                     </h4>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+                  <p 
+                    className="text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug sm:leading-relaxed"
+                    style={{ fontSize: 'clamp(0.68rem, 0.78vw, 0.86rem)' }}
+                  >
                     {q.description}
                   </p>
                 </div>
 
-                <div className="relative z-10 pt-1.5 mt-1 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between text-[11px] text-blue-600 dark:text-blue-400 font-medium shrink-0">
+                <div 
+                  className="relative z-10 pt-1.5 sm:pt-2 mt-1 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-blue-600 dark:text-blue-400 font-semibold shrink-0"
+                  style={{ fontSize: 'clamp(0.68rem, 0.78vw, 0.84rem)' }}
+                >
                   <span>Open Designer</span>
                   <ArrowRight size={12} className="group-hover:translate-x-1 transition-transform duration-200" />
                 </div>

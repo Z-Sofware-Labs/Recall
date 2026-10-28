@@ -19,7 +19,7 @@ import CourseCompletionModal from './course/CourseCompletionModal';
 import MediaLibraryContextMenu, { ContextMenuState, ContextMenuTarget } from './course/MediaLibraryContextMenu';
 import CoursePlayerPreviewModal from './course/CoursePlayerPreviewModal';
 import { QuizActivity } from '../types/quiz';
-import { saveProject, ProjectData } from '../services/projectService';
+import { saveProject, ProjectData, registerObjectUrl, releaseObjectUrl, registerMediaThumbnail, releaseMediaThumbnail } from '../services/projectService';
 
 export interface AssessmentQuestionItem {
   quizId: string;
@@ -175,13 +175,16 @@ export default function CourseOrganizer({
 
   // Synchronize milestones in timeline with latest quiz activities when quizActivities changes
   useEffect(() => {
+    if (!quizActivities || quizActivities.length === 0) return;
+    const quizMap = new Map<string, QuizActivity>(quizActivities.map(q => [q.id, q]));
     let changed = false;
+
     const updatedTimeline = timeline.map(item => {
       if (item.kind === 'section' && item.section) {
         const questions = item.section.assessmentQuestions || [];
         let sectionQuestionsChanged = false;
         const resolvedQuestions = questions.map((qItem) => {
-          const matchingQuiz = quizActivities.find(q => q.id === qItem.quizId);
+          const matchingQuiz = quizMap.get(qItem.quizId);
           if (matchingQuiz) {
             const newPoints = matchingQuiz.type === 'Essay' ? 0 : (matchingQuiz.totalPoints || 10);
             if (qItem.quizName !== matchingQuiz.name || qItem.quizType !== matchingQuiz.type || qItem.points !== newPoints || qItem.prompt !== matchingQuiz.prompt) {
@@ -221,7 +224,7 @@ export default function CourseOrganizer({
         const questions = item.finalAssessment.assessmentQuestions || [];
         let finalQuestionsChanged = false;
         const resolvedQuestions = questions.map((qItem) => {
-          const matchingQuiz = quizActivities.find(q => q.id === qItem.quizId);
+          const matchingQuiz = quizMap.get(qItem.quizId);
           if (matchingQuiz) {
             const newPoints = matchingQuiz.type === 'Essay' ? 0 : (matchingQuiz.totalPoints || 10);
             if (qItem.quizName !== matchingQuiz.name || qItem.quizType !== matchingQuiz.type || qItem.points !== newPoints || qItem.prompt !== matchingQuiz.prompt) {
@@ -320,16 +323,24 @@ export default function CourseOrganizer({
 
     setIsResizingSplit(true);
 
-    const updateHeightFromPointer = (clientY: number) => {
-      if (!containerRef.current) return;
+    let rafId: number | null = null;
+    let pendingClientY: number | null = null;
+
+    const applyHeightUpdate = () => {
+      rafId = null;
+      if (pendingClientY === null || !containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
-      // Distance from bottom of the CourseOrganizer container to the pointer
-      // Subtracting 12px for padding/gap
-      const desiredHeight = rect.bottom - clientY - 10;
-      // Allow timeline to be between 140px and containerHeight - 160px (leaving space for library)
+      const desiredHeight = rect.bottom - pendingClientY - 10;
       const maxAvailableHeight = Math.max(200, rect.height - 180);
       const clampedHeight = Math.max(140, Math.min(maxAvailableHeight, Math.round(desiredHeight)));
       setTimelineHeight(clampedHeight);
+    };
+
+    const updateHeightFromPointer = (clientY: number) => {
+      pendingClientY = clientY;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyHeightUpdate);
+      }
     };
 
     updateHeightFromPointer(e.clientY);
@@ -340,6 +351,18 @@ export default function CourseOrganizer({
     };
 
     const handlePointerUp = (upEvent: PointerEvent) => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (pendingClientY !== null && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const desiredHeight = rect.bottom - pendingClientY - 10;
+        const maxAvailableHeight = Math.max(200, rect.height - 180);
+        const clampedHeight = Math.max(140, Math.min(maxAvailableHeight, Math.round(desiredHeight)));
+        setTimelineHeight(clampedHeight);
+      }
+
       setIsResizingSplit(false);
       try {
         target.releasePointerCapture(upEvent.pointerId);
@@ -422,7 +445,7 @@ export default function CourseOrganizer({
       }
 
       undoStackRef.current.push(current);
-      if (undoStackRef.current.length > 50) {
+      if (undoStackRef.current.length > 20) {
         undoStackRef.current.shift();
       }
       redoStackRef.current = [];
@@ -626,6 +649,11 @@ export default function CourseOrganizer({
   const handleDeleteSelected = () => {
     if (selectedLibraryItemIds.length === 0) return;
     if (!confirm(`Are you sure you want to delete ${selectedLibraryItemIds.length} selected items from the library?`)) return;
+
+    selectedLibraryItemIds.forEach(id => {
+      releaseObjectUrl(id);
+      releaseMediaThumbnail(id);
+    });
 
     setMediaItems(prev => prev.filter(m => !selectedLibraryItemIds.includes(m.id)));
     setQuizActivities(prev => prev.filter(q => !selectedLibraryItemIds.includes(q.id)));
@@ -962,24 +990,31 @@ export default function CourseOrganizer({
           }
         } else if (isVideo || isPhoto) {
           let url = '';
+          let isBlobUrl = false;
           if (nativePath) {
+            // Prefer zero-copy Tauri asset streaming URL to avoid decoding full binary into Base64 in JavaScript memory
             try {
-              url = await invoke<string>('load_media_data_url', { filePath: nativePath });
-            } catch {
               url = convertFileSrc(nativePath);
+            } catch {
+              try {
+                url = await invoke<string>('load_media_data_url', { filePath: nativePath });
+              } catch {}
             }
           }
 
           if (!url && fileObj) {
             try {
-              url = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result as string);
-                reader.onerror = reject;
-                reader.readAsDataURL(fileObj!);
-              });
-            } catch {
               url = URL.createObjectURL(fileObj);
+              isBlobUrl = true;
+            } catch {
+              try {
+                url = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () => resolve(reader.result as string);
+                  reader.onerror = reject;
+                  reader.readAsDataURL(fileObj!);
+                });
+              } catch {}
             }
           }
 
@@ -995,8 +1030,17 @@ export default function CourseOrganizer({
             }
           }
 
+          const mediaId = `media_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 7)}`;
+          if (isBlobUrl && url) {
+            registerObjectUrl(mediaId, url);
+          }
+          if (thumbnailUrl) {
+            registerMediaThumbnail(mediaId, thumbnailUrl);
+          }
+
           newMediaItems.push({
-            id: `media_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 7)}`,
+            id: mediaId,
+            mediaId,
             name: fileName,
             type: isVideo ? 'video' : 'photo',
             mimeType: fileObj?.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
@@ -1735,6 +1779,11 @@ export default function CourseOrganizer({
   };
 
   const handleDeleteMedia = (item: MediaItem) => {
+    const key = item.mediaId || item.id;
+    if (key) {
+      releaseObjectUrl(key);
+      releaseMediaThumbnail(key);
+    }
     setMediaItems(prev => prev.filter(m => m.id !== item.id));
     updateTimeline(prev => prev.filter(t => !(t.kind === 'media' && t.media?.id === item.id)));
     showToast(`Deleted "${item.name}"`);

@@ -1,17 +1,20 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Menu, Sun, Moon } from 'lucide-react';
+import { Menu, Sun, Moon, Loader2 } from 'lucide-react';
 import Sidebar from './components/Sidebar';
-import CourseOrganizer, { TimelineItem } from './components/CourseOrganizer';
 import Dashboard from './components/Dashboard';
-import QuizBuilder from './components/QuizBuilder';
-import CertificateBuilder from './components/CertificateBuilder';
-import ExportSettings from './components/ExportSettings';
-import SystemSettings from './components/SystemSettings';
+import type { TimelineItem } from './components/CourseOrganizer';
+
+// Lazy-load heavier auxiliary route views to drastically improve app initial load & startup performance
+const CourseOrganizer = lazy(() => import('./components/CourseOrganizer'));
+const QuizBuilder = lazy(() => import('./components/QuizBuilder'));
+const CertificateBuilder = lazy(() => import('./components/CertificateBuilder'));
+const ExportSettings = lazy(() => import('./components/ExportSettings'));
+const SystemSettings = lazy(() => import('./components/SystemSettings'));
+const Help = lazy(() => import('./components/Help'));
 import AboutDialog from './components/AboutDialog';
 import UpdateModal from './components/common/UpdateModal';
-import Help from './components/Help';
-import { ProjectData, loadProjectFromPath, saveProject } from './services/projectService';
+import { ProjectData, loadProjectFromPath, saveProject, clearAllMediaRegistries } from './services/projectService';
 import { checkForAppUpdate, UpdateCheckResult } from './services/updateService';
 import { MediaItem } from './types/media';
 import { QuizActivity } from './types/quiz';
@@ -88,6 +91,7 @@ export default function App() {
   };
 
   const handleStartNewProject = () => {
+    clearAllMediaRegistries();
     const newProject: ProjectData = {
       id: `proj_${Date.now()}`,
       title: 'New Interactive Lesson Module',
@@ -120,6 +124,7 @@ export default function App() {
         if (startupPath) {
           const loaded = await loadProjectFromPath(startupPath);
           if (loaded) {
+            clearAllMediaRegistries();
             setCurrentProject(loaded);
             if (loaded.mediaItems) setMediaItems(loaded.mediaItems);
             if (loaded.quizActivities) setQuizActivities(loaded.quizActivities);
@@ -360,7 +365,13 @@ export default function App() {
           : ''
       }`}>
         <div className="flex-1 h-full flex flex-col min-h-0">
-          {renderContent()}
+          <Suspense fallback={
+            <div className="flex-1 flex items-center justify-center p-8 text-slate-400">
+              <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+            </div>
+          }>
+            {renderContent()}
+          </Suspense>
         </div>
       </main>
 
