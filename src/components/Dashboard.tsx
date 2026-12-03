@@ -294,14 +294,14 @@ export default function Dashboard({
             />
             <div>
               <div className="flex items-center gap-1.5">
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                <h2 className="text-[25.5px] font-black text-slate-900 dark:text-white tracking-tight">
                   Recall
                 </h2>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 bg-blue-600 text-white rounded uppercase shadow-2xs">
-                  v1.3.1
+                <span className="text-[11.5px] font-bold px-1.5 py-0.5 bg-blue-600 text-white rounded uppercase shadow-2xs">
+                  v1.4.0
                 </span>
               </div>
-              <p className="text-xs text-blue-700 dark:text-sky-300 font-bold mt-0.5">
+              <p className="text-[13.5px] text-blue-700 dark:text-sky-300 font-bold mt-0.5">
                 Interactive Learning Studio
               </p>
             </div>
@@ -311,18 +311,18 @@ export default function Dashboard({
           <div className="h-px w-full bg-linear-to-r from-blue-400/60 via-slate-300 to-transparent dark:from-sky-500/50 dark:via-slate-700 dark:to-transparent"></div>
 
           {/* Description & Getting Started Guidance */}
-          <div className="space-y-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+          <div className="space-y-3 text-[13.5px] leading-relaxed text-slate-700 dark:text-slate-300">
             <p>
               Welcome to <strong className="text-slate-900 dark:text-white font-bold">Recall</strong>. This workspace is your central hub for creating and organizing interactive courses.
             </p>
-            <p className="text-slate-600 dark:text-slate-400 text-[11.5px]">
-              To get started, choose an action on the left: open an existing course file (<code className="bg-blue-100/70 dark:bg-slate-800/80 px-1 py-0.5 rounded text-blue-800 dark:text-sky-300 font-mono text-[11px]">.recall</code>) or start a new project from scratch.
+            <p className="text-slate-600 dark:text-slate-400 text-[13px]">
+              To get started, choose an action on the left: open an existing course file (<code className="bg-blue-100/70 dark:bg-slate-800/80 px-1 py-0.5 rounded text-blue-800 dark:text-sky-300 font-mono text-[12.5px]">.recall</code>) or start a new project from scratch.
             </p>
           </div>
 
           {/* Feature Guide */}
-          <div className="pt-2 space-y-2 border-t border-slate-300/70 dark:border-slate-800 text-[11.5px] text-slate-700 dark:text-slate-300">
-            <span className="block font-bold text-slate-900 dark:text-white text-xs mb-1">
+          <div className="pt-2 space-y-2 border-t border-slate-300/70 dark:border-slate-800 text-[13px] text-slate-700 dark:text-slate-300">
+            <span className="block font-bold text-slate-900 dark:text-white text-[13.5px] mb-1">
               Quick Capabilities:
             </span>
             <ul className="space-y-1.5 list-disc list-inside text-slate-600 dark:text-slate-400 pl-0.5">
@@ -335,7 +335,7 @@ export default function Dashboard({
         </div>
 
         {/* Footer note directly on the gradient */}
-        <div className="pt-4 mt-6 border-t border-slate-300/70 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 relative z-10">
+        <div className="pt-4 mt-6 border-t border-slate-300/70 dark:border-slate-800 flex items-center justify-between text-[12.5px] text-slate-600 dark:text-slate-400 relative z-10">
           <span className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>System Ready</span>

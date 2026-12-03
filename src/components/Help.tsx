@@ -61,7 +61,7 @@ const uiOverviewContent = `Welcome to the **Recall** desktop environment. The us
 
 ## 3. Settings & Utilities
 
-* **Export Settings:** The distribution configuration panel where you package your course projects into self-contained standalone HTML webpages or server-ready ZIP archives.
+* **Export Engine:** The distribution engine where you compile and package your course projects into self-contained standalone HTML webpages or server-ready ZIP archives.
 * **System Settings:** The preference hub for managing PowerPoint slide converter engines, theme switches, auto-save timers, file associations (\`.recall\`), and storage synchronization.
 * **Bottom Utility Bar:** Quick links located at the base of the sidebar allowing you to instantly jump to the **Course Editor**, toggle **Light/Dark Mode**, and view software **About** details.`;
 
@@ -90,7 +90,7 @@ Recall is distributed as a lightweight, native offline desktop executable.
 Configure your authoring workspace before building your first course:
 
 1. **System Settings:** Click **System Settings** in the sidebar to configure default course templates, instructor information, and appearance themes (Light / Dark mode).
-2. **Dashboard Navigation:** Use the left navigation sidebar to switch between **Dashboard**, **Course Editor**, **Quiz Builder**, **Certificate Builder**, and **Export Settings**.`
+2. **Dashboard Navigation:** Use the left navigation sidebar to switch between **Dashboard**, **Course Editor**, **Quiz Builder**, **Certificate Builder**, and **Export Engine**.`
       },
     ],
   },
@@ -661,10 +661,10 @@ Recall includes **10 Certificate Styles Available**, such as *Classic Gold & Nav
       },
       {
         id: 'export-settings-guide',
-        title: 'Export Settings',
-        content: `The **Export Settings** window allows you to package and publish your complete course project into standalone, 100% offline web formats that run anywhere on any device.
+        title: 'Export Engine',
+        content: `The **Export Engine** window allows you to compile, optimize, and package your complete course project into standalone, 100% offline web formats that run anywhere on any device.
 
-![Recall Export Settings Workspace](/help/export-settings.png)
+![Recall Export Engine Workspace](/help/export-settings.png)
 
 ---
 

@@ -29,6 +29,10 @@ pub fn run() {
       association::unregister_recall_file_association,
       media::get_media_metadata,
       media::copy_media_file_to_project,
+      media::optimize_image_data_url,
+      media::optimize_image_file,
+      media::optimize_images_batch,
+      media::download_remote_media_as_data_url,
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {

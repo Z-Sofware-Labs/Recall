@@ -1,6 +1,5 @@
 import { ProjectData } from './projectService';
 import { ExportCourseOptions } from './exportService';
-import { STANDALONE_PLAYER_BUNDLE_JS, STANDALONE_PLAYER_BUNDLE_CSS } from './playerBundle.generated';
 
 function escapeHtml(str: string): string {
   if (!str) return '';
@@ -26,10 +25,11 @@ function sanitizeMediaUrlForStandalone(url?: string): string {
  * Powered directly by the compiled React CoursePlayerEngine and local bundled Tailwind styles.
  * 100% OFFLINE: Completely free of Google Fonts, CDN Tailwind, or external scripts.
  */
-export function generateStandalonePlayerHtml(
+export async function generateStandalonePlayerHtml(
   project: ProjectData,
   options: ExportCourseOptions = {}
-): string {
+): Promise<string> {
+  const { STANDALONE_PLAYER_BUNDLE_JS, STANDALONE_PLAYER_BUNDLE_CSS } = await import('./playerBundle.generated');
   const courseTitle = project.title || 'Interactive Course';
 
   // Streamlined serialization using a custom replacer to avoid allocating a full duplicate

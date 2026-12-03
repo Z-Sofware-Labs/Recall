@@ -1,6 +1,12 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
+use base64::Engine as _;
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngEncoder;
+use image::imageops::FilterType;
+use image::{ColorType, DynamicImage, GenericImageView, ImageEncoder};
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +111,266 @@ pub fn copy_media_file_to_project(source_path: String, project_media_dir: String
     std::fs::copy(src_path, &dest_path).map_err(|e| format!("Failed to copy media file: {}", e))?;
 
     Ok(dest_path.to_string_lossy().to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OptimizeImageRequest {
+    pub id: String,
+    pub input: String, // Either a local file path or a data:image/... URL
+    pub max_width: Option<u32>,
+    pub max_height: Option<u32>,
+    pub quality: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OptimizeImageResult {
+    pub id: String,
+    pub data_url: String,
+    pub optimized: bool,
+}
+
+fn has_transparent_pixels(img: &DynamicImage) -> bool {
+    if !img.color().has_alpha() {
+        return false;
+    }
+    let rgba = img.to_rgba8();
+    let total_pixels = (rgba.width() as usize) * (rgba.height() as usize);
+    let step = if total_pixels > 500_000 { 4 } else { 1 };
+    let raw = rgba.as_raw();
+    let mut i = 3;
+    while i < raw.len() {
+        if raw[i] < 250 {
+            return true;
+        }
+        i += 4 * step;
+    }
+    false
+}
+
+fn optimize_image_bytes(
+    bytes: &[u8],
+    original_mime: &str,
+    max_width: u32,
+    max_height: u32,
+    quality: u8,
+) -> Option<(Vec<u8>, &'static str)> {
+    // Preserve vector SVGs and animated GIFs
+    if original_mime.contains("svg") || original_mime.contains("gif") {
+        return None;
+    }
+    // Skip already compact images (< 120 KB)
+    if bytes.len() < 122_880 {
+        return None;
+    }
+
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+
+    let resized = if w > max_width || h > max_height {
+        img.resize(max_width, max_height, FilterType::Triangle)
+    } else {
+        img
+    };
+
+    let is_transparent = has_transparent_pixels(&resized);
+
+    if is_transparent {
+        let rgba = resized.to_rgba8();
+        let mut out = Vec::new();
+        let encoder = PngEncoder::new(&mut out);
+        if encoder
+            .write_image(rgba.as_raw(), rgba.width(), rgba.height(), ColorType::Rgba8.into())
+            .is_ok()
+            && out.len() < bytes.len()
+        {
+            return Some((out, "image/png"));
+        }
+        return None;
+    }
+
+    let rgb = resized.to_rgb8();
+    let mut out = Cursor::new(Vec::new());
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, quality.clamp(10, 100));
+    if encoder
+        .encode(rgb.as_raw(), rgb.width(), rgb.height(), ColorType::Rgb8.into())
+        .is_ok()
+    {
+        let encoded = out.into_inner();
+        if encoded.len() < bytes.len() {
+            return Some((encoded, "image/jpeg"));
+        }
+    }
+
+    None
+}
+
+fn optimize_single_data_url(data_url: &str, max_width: u32, max_height: u32, quality: u8) -> (String, bool) {
+    if !data_url.starts_with("data:image/") {
+        return (data_url.to_string(), false);
+    }
+    let Some(comma_idx) = data_url.find(',') else {
+        return (data_url.to_string(), false);
+    };
+    let header = &data_url[..comma_idx];
+    if !header.contains(";base64") {
+        return (data_url.to_string(), false);
+    }
+    let mime = header
+        .strip_prefix("data:")
+        .and_then(|s| s.split(';').next())
+        .unwrap_or("image/png");
+
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&data_url[comma_idx + 1..]) else {
+        return (data_url.to_string(), false);
+    };
+
+    if let Some((out_bytes, out_mime)) = optimize_image_bytes(&bytes, mime, max_width, max_height, quality) {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&out_bytes);
+        return (format!("data:{};base64,{}", out_mime, b64), true);
+    }
+
+    (data_url.to_string(), false)
+}
+
+fn optimize_single_file(file_path: &str, max_width: u32, max_height: u32, quality: u8) -> Result<(String, bool), String> {
+    let clean = strip_file_prefix(file_path);
+    let path = Path::new(clean);
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read image '{}': {}", clean, e))?;
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let mime = mime_type_from_ext(&ext);
+
+    if let Some((out_bytes, out_mime)) = optimize_image_bytes(&bytes, mime, max_width, max_height, quality) {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&out_bytes);
+        return Ok((format!("data:{};base64,{}", out_mime, b64), true));
+    }
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok((format!("data:{};base64,{}", mime, b64), false))
+}
+
+#[tauri::command]
+pub async fn optimize_image_data_url(
+    data_url: String,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+    quality: Option<u8>,
+) -> Result<String, String> {
+    let mw = max_width.unwrap_or(1920);
+    let mh = max_height.unwrap_or(1080);
+    let q = quality.unwrap_or(82);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (result, _) = optimize_single_data_url(&data_url, mw, mh, q);
+        result
+    })
+    .await
+    .map_err(|e| format!("Image optimization task failed: {}", e))
+}
+
+#[tauri::command]
+pub async fn optimize_image_file(
+    file_path: String,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+    quality: Option<u8>,
+) -> Result<String, String> {
+    let mw = max_width.unwrap_or(1920);
+    let mh = max_height.unwrap_or(1080);
+    let q = quality.unwrap_or(82);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (result, _) = optimize_single_file(&file_path, mw, mh, q)?;
+        Ok(result)
+    })
+    .await
+    .map_err(|e| format!("Image file optimization task failed: {}", e))?
+}
+
+#[tauri::command]
+pub async fn optimize_images_batch(
+    items: Vec<OptimizeImageRequest>,
+) -> Result<Vec<OptimizeImageResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        items
+            .into_par_iter()
+            .map(|item| {
+                let mw = item.max_width.unwrap_or(1920);
+                let mh = item.max_height.unwrap_or(1080);
+                let q = item.quality.unwrap_or(82);
+                if item.input.starts_with("data:image/") {
+                    let (data_url, optimized) = optimize_single_data_url(&item.input, mw, mh, q);
+                    OptimizeImageResult { id: item.id, data_url, optimized }
+                } else {
+                    match optimize_single_file(&item.input, mw, mh, q) {
+                        Ok((data_url, optimized)) => OptimizeImageResult { id: item.id, data_url, optimized },
+                        Err(_) => OptimizeImageResult { id: item.id, data_url: item.input, optimized: false },
+                    }
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| format!("Batch image optimization failed: {}", e))
+}
+
+/// Downloads a remote HTTP(S) media asset natively via reqwest (bypassing WebView CORS)
+/// and optionally optimizes it if it is an image, returning a Data URL.
+#[tauri::command]
+pub async fn download_remote_media_as_data_url(
+    url: String,
+    timeout_ms: Option<u64>,
+    optimize: Option<bool>,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+    quality: Option<u8>,
+) -> Result<String, String> {
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(15_000));
+    let should_optimize = optimize.unwrap_or(true);
+    let mw = max_width.unwrap_or(1920);
+    let mh = max_height.unwrap_or(1080);
+    let q = quality.unwrap_or(82);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
+
+        let response = client
+            .get(&url)
+            .send()
+            .map_err(|e| format!("Failed to fetch '{}': {}", url, e))?;
+
+        if !response.status().is_success() {
+            return Err(format!("HTTP {} for '{}'", response.status(), url));
+        }
+
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.split(';').next().unwrap_or(s).trim().to_string())
+            .unwrap_or_else(|| "application/octet-stream".to_string());
+
+        let bytes = response
+            .bytes()
+            .map_err(|e| format!("Failed to read response body: {}", e))?;
+
+        if should_optimize && content_type.starts_with("image/") {
+            if let Some((out_bytes, out_mime)) = optimize_image_bytes(&bytes, &content_type, mw, mh, q) {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&out_bytes);
+                return Ok(format!("data:{};base64,{}", out_mime, b64));
+            }
+        }
+
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Ok(format!("data:{};base64,{}", content_type, b64))
+    })
+    .await
+    .map_err(|e| format!("Download task failed: {}", e))?
 }
 
 #[cfg(test)]

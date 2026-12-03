@@ -115,41 +115,45 @@ pub struct ZipFileEntry {
     pub content: String,
 }
 
-/// Creates a web package .zip file directly via Rust streaming.
+/// Creates a web package .zip file directly via Rust streaming on a background thread.
 /// Bypasses JavaScript heap completely, avoiding multi-hundred megabyte allocations.
 #[tauri::command]
-pub fn export_web_package_zip(
+pub async fn export_web_package_zip(
     target_path: String,
     files: Vec<ZipFileEntry>,
 ) -> Result<bool, String> {
-    use std::io::BufWriter;
-    use zip::write::SimpleFileOptions;
-    use zip::CompressionMethod;
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::BufWriter;
+        use zip::write::SimpleFileOptions;
+        use zip::CompressionMethod;
 
-    let path = Path::new(&target_path);
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    if !parent.exists() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create destination folder: {}", e))?;
-    }
+        let path = Path::new(&target_path);
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed to create destination folder: {}", e))?;
+        }
 
-    let file = File::create(path).map_err(|e| format!("Failed to create zip file at '{}': {}", target_path, e))?;
-    let buf_writer = BufWriter::new(file);
-    let mut zip = zip::ZipWriter::new(buf_writer);
+        let file = File::create(path).map_err(|e| format!("Failed to create zip file at '{}': {}", target_path, e))?;
+        let buf_writer = BufWriter::new(file);
+        let mut zip = zip::ZipWriter::new(buf_writer);
 
-    let options = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated);
 
-    for entry in files {
-        zip.start_file(&entry.name, options)
-            .map_err(|e| format!("Failed to add '{}' to zip archive: {}", entry.name, e))?;
-        zip.write_all(entry.content.as_bytes())
-            .map_err(|e| format!("Failed to write contents for '{}' in zip: {}", entry.name, e))?;
-    }
+        for entry in files {
+            zip.start_file(&entry.name, options)
+                .map_err(|e| format!("Failed to add '{}' to zip archive: {}", entry.name, e))?;
+            zip.write_all(entry.content.as_bytes())
+                .map_err(|e| format!("Failed to write contents for '{}' in zip: {}", entry.name, e))?;
+        }
 
-    zip.finish()
-        .map_err(|e| format!("Failed to finalize zip archive: {}", e))?;
+        zip.finish()
+            .map_err(|e| format!("Failed to finalize zip archive: {}", e))?;
 
-    Ok(true)
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("ZIP export task failed: {}", e))?
 }
 
 #[tauri::command]

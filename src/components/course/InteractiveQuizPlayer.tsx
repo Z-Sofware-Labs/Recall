@@ -76,7 +76,7 @@ const PLAYER_MATH_SYMBOLS = [
   { label: 'z', value: 'z' }
 ];
 
-export default function InteractiveQuizPlayer({ 
+function InteractiveQuizPlayer({ 
   quiz, 
   onComplete, 
   onRestartSection, 
@@ -3262,3 +3262,10 @@ export default function InteractiveQuizPlayer({
     </div>
   );
 }
+
+export default React.memo(InteractiveQuizPlayer, (prev, next) => (
+  prev.quiz === next.quiz &&
+  prev.sectionTitle === next.sectionTitle &&
+  prev.isSectioned === next.isSectioned &&
+  prev.continueNextLabel === next.continueNextLabel
+));

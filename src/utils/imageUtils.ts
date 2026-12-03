@@ -1,7 +1,22 @@
 /**
- * Utility for downloading external image URLs, optimizing image assets,
- * checking transparency/alpha channels, and generating video thumbnails.
+ * Utility for downloading external image URLs, optimizing image assets via Rust,
+ * and generating video thumbnails.
  */
+import { invoke } from '@tauri-apps/api/core';
+
+export interface OptimizeImageRequest {
+  id: string;
+  input: string;
+  max_width?: number;
+  max_height?: number;
+  quality?: number;
+}
+
+export interface OptimizeImageResult {
+  id: string;
+  data_url: string;
+  optimized: boolean;
+}
 
 export async function downloadImageAsDataUrl(url: string): Promise<string> {
   const cleanUrl = url.trim();
@@ -11,78 +26,16 @@ export async function downloadImageAsDataUrl(url: string): Promise<string> {
     return cleanUrl;
   }
 
-  // 1. Try standard Fetch API
   try {
-    const response = await fetch(cleanUrl);
-    if (response.ok) {
-      const blob = await response.blob();
-      if (blob.size > 0) {
-        return await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            if (typeof reader.result === 'string') {
-              resolve(reader.result);
-            } else {
-              resolve(cleanUrl);
-            }
-          };
-          reader.onerror = () => resolve(cleanUrl);
-          reader.readAsDataURL(blob);
-        });
-      }
-    }
-  } catch (e) {
-    console.warn('Fetch failed for image URL, attempting canvas fallback:', e);
-  }
-
-  // 2. Try HTML5 Image with crossOrigin = 'anonymous' drawn to canvas
-  try {
-    const canvasDataUrl = await new Promise<string | null>((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = img.naturalWidth || img.width;
-          canvas.height = img.naturalHeight || img.height;
-
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            canvas.width = 0;
-            canvas.height = 0;
-            img.src = '';
-            return resolve(null);
-          }
-
-          ctx.drawImage(img, 0, 0);
-          const result = canvas.toDataURL('image/png');
-          canvas.width = 0;
-          canvas.height = 0;
-          img.src = '';
-          resolve(result);
-        } catch {
-          img.src = '';
-          resolve(null);
-        }
-      };
-
-      img.onerror = () => {
-        img.src = '';
-        resolve(null);
-      };
-      img.src = cleanUrl;
+    return await invoke<string>('download_remote_media_as_data_url', {
+      url: cleanUrl,
+      timeoutMs: 15000,
+      optimize: true,
     });
-
-    if (canvasDataUrl) {
-      return canvasDataUrl;
-    }
-  } catch {
-    // Fall through
+  } catch (e) {
+    console.warn('Rust download_remote_media_as_data_url failed:', e);
+    return cleanUrl;
   }
-
-  // 3. Fallback to cleanUrl
-  return cleanUrl;
 }
 
 /**
@@ -109,10 +62,9 @@ export function hasImageAlpha(ctx: CanvasRenderingContext2D, width: number, heig
 }
 
 /**
- * Optimizes an image Data URL by downscaling if it exceeds max dimension (e.g. 1920px)
- * and compressing.
+ * Optimizes an image Data URL off the main UI thread using the native Rust `image` crate.
  * CRITICAL RULE: NEVER converts transparent images to JPEG. If transparency exists,
- * encodes to WebP or preserves PNG.
+ * preserves PNG transparency.
  */
 export async function optimizeImageDataUrl(
   dataUrl: string,
@@ -129,92 +81,51 @@ export async function optimizeImageDataUrl(
     return dataUrl;
   }
 
-  // If already small/compact (< 160KB base64), skip processing overhead and canvas allocations
+  // If already small/compact (< 160KB base64), skip IPC and processing overhead
   if (dataUrl.length < 163840) {
     return dataUrl;
   }
 
-  return new Promise<string>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
+  try {
+    const qualityInt = Math.round(Math.min(1, Math.max(0.1, quality)) * 100);
+    return await invoke<string>('optimize_image_data_url', {
+      dataUrl,
+      maxWidth,
+      maxHeight,
+      quality: qualityInt,
+    });
+  } catch (e) {
+    console.warn('Rust optimize_image_data_url failed, keeping original:', e);
+    return dataUrl;
+  }
+}
 
-    img.onload = () => {
-      try {
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-
-        if (width <= 0 || height <= 0) {
-          return resolve(dataUrl);
-        }
-
-        // Calculate proportional scale
-        let scale = 1;
-        if (width > maxWidth || height > maxHeight) {
-          scale = Math.min(maxWidth / width, maxHeight / height);
-        }
-
-        const targetWidth = Math.round(width * scale);
-        const targetHeight = Math.round(height * scale);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          return resolve(dataUrl);
-        }
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-        const isTransparent = hasImageAlpha(ctx, targetWidth, targetHeight);
-
-        const cleanupResources = () => {
-          canvas.width = 0;
-          canvas.height = 0;
-          img.src = '';
-        };
-
-        // Try WebP first (supports alpha and high compression)
-        const webpUrl = canvas.toDataURL('image/webp', quality);
-        if (webpUrl && webpUrl.startsWith('data:image/webp') && webpUrl.length < dataUrl.length) {
-          cleanupResources();
-          return resolve(webpUrl);
-        }
-
-        // If the image has transparency, DO NOT convert to JPEG! Use PNG fallback
-        if (isTransparent) {
-          const pngUrl = canvas.toDataURL('image/png');
-          cleanupResources();
-          if (pngUrl && pngUrl.length < dataUrl.length) {
-            return resolve(pngUrl);
-          }
-          return resolve(dataUrl);
-        }
-
-        // Only convert to JPEG if the image is verified completely opaque
-        const jpegUrl = canvas.toDataURL('image/jpeg', quality);
-        cleanupResources();
-        if (jpegUrl && jpegUrl.length < dataUrl.length) {
-          return resolve(jpegUrl);
-        }
-
-        // Keep original if neither reduced file size
-        resolve(dataUrl);
-      } catch {
-        img.src = '';
-        resolve(dataUrl);
-      }
-    };
-
-    img.onerror = () => {
-      img.src = '';
-      resolve(dataUrl);
-    };
-    img.src = dataUrl;
+/**
+ * Reads and optimizes a local image file directly in Rust without loading raw bytes into JS.
+ */
+export async function optimizeImageFile(
+  filePath: string,
+  maxWidth = 1920,
+  maxHeight = 1080,
+  quality = 0.82
+): Promise<string> {
+  const qualityInt = Math.round(Math.min(1, Math.max(0.1, quality)) * 100);
+  return invoke<string>('optimize_image_file', {
+    filePath,
+    maxWidth,
+    maxHeight,
+    quality: qualityInt,
   });
+}
+
+/**
+ * Optimizes a batch of images (local file paths or data URLs) in parallel across CPU cores via Rust Rayon.
+ */
+export async function optimizeImagesBatch(
+  items: OptimizeImageRequest[]
+): Promise<OptimizeImageResult[]> {
+  if (items.length === 0) return [];
+  return invoke<OptimizeImageResult[]>('optimize_images_batch', { items });
 }
 
 /**

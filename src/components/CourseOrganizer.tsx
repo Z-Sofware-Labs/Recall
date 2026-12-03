@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, Dispatch, SetStateAction, FormEvent, MouseEvent, DragEvent, ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useState, useEffect, useRef, useMemo, Dispatch, SetStateAction, FormEvent, MouseEvent, DragEvent, ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   Presentation, Image as ImageIcon, Video, Plus, Trash2,
   ChevronLeft, ChevronRight, Eye, Play, Film, X, Layers, Clock,
@@ -113,7 +113,7 @@ interface CourseOrganizerProps {
   setCurrentProject?: Dispatch<SetStateAction<ProjectData | null>>;
 }
 
-export default function CourseOrganizer({
+function CourseOrganizer({
   mediaItems: mediaItemsProp = [],
   setMediaItems: setMediaItemsProp,
   quizActivities: quizActivitiesProp = [],
@@ -3978,3 +3978,5 @@ export default function CourseOrganizer({
     </div>
   );
 }
+
+export default memo(CourseOrganizer);

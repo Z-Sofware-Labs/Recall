@@ -9,7 +9,7 @@ import type { TimelineItem } from './components/CourseOrganizer';
 const CourseOrganizer = lazy(() => import('./components/CourseOrganizer'));
 const QuizBuilder = lazy(() => import('./components/QuizBuilder'));
 const CertificateBuilder = lazy(() => import('./components/CertificateBuilder'));
-const ExportSettings = lazy(() => import('./components/ExportSettings'));
+const ExportEngine = lazy(() => import('./components/ExportEngine'));
 const SystemSettings = lazy(() => import('./components/SystemSettings'));
 const Help = lazy(() => import('./components/Help'));
 import AboutDialog from './components/AboutDialog';
@@ -261,7 +261,7 @@ export default function App() {
             courseId={currentProject?.id}
             currentProject={currentProject}
             setCurrentProject={setCurrentProject}
-            onNavigateToExport={() => setActiveTab('Export Settings')}
+            onNavigateToExport={() => setActiveTab('Export Engine')}
           />
         );
       case 'Quiz Builder':
@@ -280,9 +280,9 @@ export default function App() {
             onUpdateProject={setCurrentProject} 
           />
         );
-      case 'Export Settings':
+      case 'Export Engine':
         return (
-          <ExportSettings 
+          <ExportEngine 
             currentProject={currentProject} 
             mediaItems={mediaItems} 
             quizActivities={quizActivities} 

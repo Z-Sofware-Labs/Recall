@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { save } from '@tauri-apps/plugin-dialog';
-import JSZip from 'jszip';
 import { ProjectData, getDefaultProjectDirectory } from './projectService';
 import { generateStandalonePlayerHtml } from './standalonePlayerGenerator';
 import { optimizeImageDataUrl, downloadImageAsDataUrl } from '../utils/imageUtils';
@@ -61,39 +60,19 @@ export function extractLocalFilesystemPath(pathOrUrl?: string): string | null {
 }
 
 /**
- * Downloads a remote HTTP/HTTPS URL and converts it to a local Base64 data URL for offline bundling.
- * Handles timeouts, network failure, and content type validation.
+ * Downloads a remote HTTP/HTTPS URL natively via Rust (reqwest) and converts it to a local Base64 data URL.
+ * Bypasses browser CORS limits and avoids WebView Blob/FileReader memory spikes.
  */
 export async function downloadRemoteMediaForOffline(url: string, timeoutMs = 15000, signal?: AbortSignal): Promise<string> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  const abortListener = () => controller.abort();
-  if (signal) {
-    signal.addEventListener('abort', abortListener);
+  if (signal?.aborted) {
+    throw new Error('Export cancelled by user.');
   }
 
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    }
-
-    const contentType = res.headers.get('content-type') || 'application/octet-stream';
-    const blob = await res.blob();
-
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error('Failed to read downloaded media blob'));
-      reader.readAsDataURL(blob);
-    });
-  } finally {
-    clearTimeout(timeoutId);
-    if (signal) {
-      signal.removeEventListener('abort', abortListener);
-    }
-  }
+  return invoke<string>('download_remote_media_as_data_url', {
+    url,
+    timeoutMs,
+    optimize: false,
+  });
 }
 
 /**
@@ -337,7 +316,7 @@ export async function exportCourseToSingleHtml(
   assertNoLocalFileUrls(preparedProject);
 
   options.onProgress?.('Generating offline player HTML...', 85);
-  const htmlContent = generateStandalonePlayerHtml(preparedProject, options);
+  const htmlContent = await generateStandalonePlayerHtml(preparedProject, options);
 
   options.onProgress?.('Saving file to disk...', 95);
   await invoke<boolean>('save_project_file', {
@@ -381,7 +360,7 @@ export async function exportCourseToWebZip(
   assertNoLocalFileUrls(preparedProject);
 
   options.onProgress?.('Generating standalone HTML...', 70);
-  const htmlContent = generateStandalonePlayerHtml(preparedProject, options);
+  const htmlContent = await generateStandalonePlayerHtml(preparedProject, options);
 
   const courseDataJson = JSON.stringify(
     {
@@ -408,56 +387,15 @@ export async function exportCourseToWebZip(
 
   options.onProgress?.('Building ZIP package...', 85);
 
-  // 1. Try Rust-native streaming zip creation (Zero V8 heap buffer duplication)
-  try {
-    await invoke<boolean>('export_web_package_zip', {
-      targetPath,
-      files: [
-        { name: 'index.html', content: htmlContent },
-        { name: 'course_data.json', content: courseDataJson },
-        { name: 'README.txt', content: readmeContent },
-      ],
-    });
-    options.onProgress?.('Export complete', 100);
-    return { success: true, filePath: targetPath };
-  } catch (rustErr) {
-    console.warn('Rust-native zip export fallback to JSZip:', rustErr);
-  }
-
-  // 2. Browser / non-Tauri fallback using JSZip
-  const zip = new JSZip();
-  zip.file('index.html', htmlContent, { compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  zip.file('course_data.json', courseDataJson, { compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  zip.file('README.txt', readmeContent);
-
-  const zipBytes = await zip.generateAsync(
-    {
-      type: 'uint8array',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    },
-    (metadata) => {
-      options.onProgress?.(`Compressing archive: ${Math.round(metadata.percent)}%`, 85 + Math.round(metadata.percent * 0.1));
-    }
-  );
-
-  options.onProgress?.('Saving package to disk...', 96);
-  try {
-    await invoke<boolean>('save_binary_bytes', {
-      filePath: targetPath,
-      data: Array.from(zipBytes),
-    });
-  } catch {
-    let binary = '';
-    const len = zipBytes.byteLength;
-    for (let i = 0; i < len; i++) {
-      binary += String.fromCharCode(zipBytes[i]);
-    }
-    await invoke<boolean>('save_binary_file', {
-      filePath: targetPath,
-      base64Content: btoa(binary),
-    });
-  }
+  // Rust-native streaming zip creation on a background thread (zero V8 heap buffer duplication)
+  await invoke<boolean>('export_web_package_zip', {
+    targetPath,
+    files: [
+      { name: 'index.html', content: htmlContent },
+      { name: 'course_data.json', content: courseDataJson },
+      { name: 'README.txt', content: readmeContent },
+    ],
+  });
 
   options.onProgress?.('Export complete', 100);
   return { success: true, filePath: targetPath };

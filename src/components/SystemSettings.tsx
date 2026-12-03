@@ -4,6 +4,7 @@ import {
   RefreshCw, Sparkles
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 import { open } from '@tauri-apps/plugin-dialog';
 import { getDefaultProjectDirectory, setDefaultProjectDirectory } from '../services/projectService';
 
@@ -20,6 +21,7 @@ export default function SystemSettings({
   onCheckForUpdates,
   isCheckingUpdates = false,
 }: SystemSettingsProps) {
+  const [appVersion, setAppVersion] = useState<string>('1.4.0');
   const [isAutoSaveEnabled, setIsAutoSaveEnabled] = useState(true);
   const [autoSaveInterval, setAutoSaveInterval] = useState(5);
   const [defaultProjectDir, setDefaultProjectDir] = useState<string>('');
@@ -36,6 +38,14 @@ export default function SystemSettings({
         setDefaultProjectDir(dir);
       } catch (e) {
         console.warn('Could not load default project dir:', e);
+      }
+      try {
+        const ver = await getVersion();
+        if (ver) {
+          setAppVersion(ver);
+        }
+      } catch (e) {
+        console.warn('Could not get app version:', e);
       }
     }
     initSettings();
@@ -286,7 +296,7 @@ export default function SystemSettings({
                   Recall Desktop Application
                 </h4>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono font-medium">
-                  v1.3.0
+                  v{appVersion}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">

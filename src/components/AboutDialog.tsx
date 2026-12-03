@@ -1,4 +1,6 @@
+import { useState, useEffect } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { getVersion } from '@tauri-apps/api/app';
 import ModalWindow from './common/ModalWindow';
 
 export default function AboutDialog({ 
@@ -7,9 +9,25 @@ export default function AboutDialog({
   onCheckForUpdates,
 }: { 
   isOpen: boolean; 
-  onClose: () => void;
+  onClose: () => void; 
   onCheckForUpdates?: () => void;
 }) {
+  const [appVersion, setAppVersion] = useState<string>('1.4.0');
+
+  useEffect(() => {
+    async function fetchVer() {
+      try {
+        const ver = await getVersion();
+        if (ver) {
+          setAppVersion(ver);
+        }
+      } catch (e) {
+        console.warn('Could not get app version:', e);
+      }
+    }
+    fetchVer();
+  }, []);
+
   return (
     <ModalWindow 
       isOpen={isOpen} 
@@ -30,7 +48,7 @@ export default function AboutDialog({
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">Recall</h2>
           <div className="flex items-center justify-center gap-2 mt-0.5">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Version 1.3.1</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Version {appVersion}</span>
             {onCheckForUpdates && (
               <button
                 type="button"

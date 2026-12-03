@@ -5,7 +5,7 @@ import {
   Video, Award, CheckCircle2, AlertTriangle, Trophy,
   ShieldCheck, Check, Crown, RotateCcw, BookOpen,
   FileText, Edit3, ListChecks, AlertCircle, Printer, Sun, Moon,
-  Play, Sparkles, Layers, Smartphone
+  Play, Sparkles, Layers, Smartphone, ZoomIn, ZoomOut
 } from 'lucide-react';
 import { TimelineItem, CourseSection, FinalAssessmentMilestone, AssessmentQuestionItem } from '../CourseOrganizer';
 import { QuizActivity } from '../../types/quiz';
@@ -17,6 +17,9 @@ import CertificateDiplomaView, {
   generateUniqueVerificationCode,
 } from '../certificate/CertificateDiplomaView';
 
+export type PlayerDeviceLayout = 'desktop' | 'tablet' | 'mobile';
+export type PlayerViewportOverride = 'auto' | PlayerDeviceLayout;
+
 export interface CoursePlayerEngineProps {
   timeline: TimelineItem[];
   courseTitle: string;
@@ -25,6 +28,19 @@ export interface CoursePlayerEngineProps {
   mode?: 'preview' | 'standalone';
   onClose?: () => void;
   isStandaloneWindow?: boolean;
+  forcedViewport?: PlayerViewportOverride;
+  fillContainer?: boolean;
+}
+
+function detectDeviceLayoutFromWindow(): PlayerDeviceLayout {
+  try {
+    const w = window.innerWidth;
+    if (w < 768) return 'mobile';
+    if (w < 1024) return 'tablet';
+    return 'desktop';
+  } catch {
+    return 'desktop';
+  }
 }
 
 export default function CoursePlayerEngine({
@@ -35,6 +51,8 @@ export default function CoursePlayerEngine({
   mode = 'standalone',
   onClose,
   isStandaloneWindow = false,
+  forcedViewport = 'auto',
+  fillContainer = false,
 }: CoursePlayerEngineProps) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [unlockedStepIndex, setUnlockedStepIndex] = useState(0);
@@ -55,40 +73,32 @@ export default function CoursePlayerEngine({
     }
   });
 
-  // Mobile orientation detection & Landscape enforcement prompt
-  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() => {
-    try {
-      const isTouchOrMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 950;
-      return isTouchOrMobile && window.innerHeight > window.innerWidth;
-    } catch {
-      return false;
-    }
-  });
+  // Automatic responsive device layout detection (Desktop / Tablet / Mobile)
+  const [detectedDeviceLayout, setDetectedDeviceLayout] = useState<PlayerDeviceLayout>(detectDeviceLayoutFromWindow);
 
   useEffect(() => {
-    const checkOrientation = () => {
-      try {
-        const isTouchOrMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 950;
-        const isPortrait = window.innerHeight > window.innerWidth;
-        setIsPortraitMobile(isTouchOrMobile && isPortrait);
-      } catch {}
+    const updateLayout = () => {
+      setDetectedDeviceLayout(detectDeviceLayoutFromWindow());
     };
 
-    window.addEventListener('resize', checkOrientation);
-    window.addEventListener('orientationchange', checkOrientation);
-
-    // Try requesting screen orientation lock if supported in standalone/fullscreen mode
-    try {
-      if ((screen as any).orientation && typeof (screen as any).orientation.lock === 'function') {
-        (screen as any).orientation.lock('landscape').catch(() => {});
-      }
-    } catch {}
-
+    window.addEventListener('resize', updateLayout);
+    window.addEventListener('orientationchange', updateLayout);
     return () => {
-      window.removeEventListener('resize', checkOrientation);
-      window.removeEventListener('orientationchange', checkOrientation);
+      window.removeEventListener('resize', updateLayout);
+      window.removeEventListener('orientationchange', updateLayout);
     };
   }, []);
+
+  const effectiveLayout: PlayerDeviceLayout = forcedViewport === 'auto' ? detectedDeviceLayout : forcedViewport;
+  const isMobileLayout = effectiveLayout === 'mobile';
+  const isTabletLayout = effectiveLayout === 'tablet';
+
+  // Mobile slide zoom toggle: false = Fit entire slide up front, true = Zoomed-in pannable view
+  const [isMobileSlideZoomed, setIsMobileSlideZoomed] = useState(false);
+
+  useEffect(() => {
+    setIsMobileSlideZoomed(false);
+  }, [currentStepIndex, isMobileLayout]);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -874,7 +884,9 @@ export default function CoursePlayerEngine({
 
   const containerClasses = isStandaloneWindow
     ? `${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'} w-full h-screen flex flex-col overflow-hidden select-none font-sans transition-colors`
-    : `${isDarkMode ? 'dark bg-slate-950 text-slate-100 border-slate-800' : 'bg-slate-50 text-slate-900 border-slate-200'} w-full max-w-5xl rounded-2xl shadow-2xl border flex flex-col h-[92vh] overflow-hidden select-none font-sans transition-colors`;
+    : fillContainer
+      ? `${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'} w-full h-full flex flex-col overflow-hidden select-none font-sans transition-colors`
+      : `${isDarkMode ? 'dark bg-slate-950 text-slate-100 border-slate-800' : 'bg-slate-50 text-slate-900 border-slate-200'} w-full max-w-5xl rounded-2xl shadow-2xl border flex flex-col h-[92vh] overflow-hidden select-none font-sans transition-colors`;
 
   return (
     <div className={containerClasses}>
@@ -940,15 +952,15 @@ export default function CoursePlayerEngine({
 
       {/* Dedicated Title / Cover Screen before activity starts */}
       {!hasStartedActivity ? (
-        <div className={`flex-1 w-full h-full flex flex-col items-center justify-center p-4 sm:p-8 text-center overflow-y-auto custom-scrollbar select-none relative ${
+        <div className={`flex-1 w-full h-full flex flex-col items-center justify-center ${isMobileLayout ? 'p-3' : 'p-4 sm:p-8'} text-center overflow-y-auto custom-scrollbar select-none relative ${
           isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
         }`}>
           {/* Night Mode & Close Floating Bar on Title Screen */}
-          <div className="absolute top-4 right-4 flex items-center gap-2">
+          <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setIsDarkMode(prev => !prev)}
-              className={`p-2.5 rounded-2xl transition-all cursor-pointer border shadow-xs ${
+              className={`p-2 rounded-2xl transition-all cursor-pointer border shadow-xs ${
                 isDarkMode 
                   ? 'bg-slate-900/90 text-amber-400 border-slate-800 hover:bg-slate-800 hover:border-slate-700' 
                   : 'bg-white text-blue-600 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
@@ -960,7 +972,7 @@ export default function CoursePlayerEngine({
             {onClose && (
               <button
                 onClick={onClose}
-                className={`p-2.5 rounded-2xl transition-all cursor-pointer border shadow-xs ${
+                className={`p-2 rounded-2xl transition-all cursor-pointer border shadow-xs ${
                   isDarkMode 
                     ? 'bg-slate-900/90 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-white' 
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
@@ -972,10 +984,10 @@ export default function CoursePlayerEngine({
             )}
           </div>
 
-          <div className="max-w-xl w-full mx-auto space-y-3 sm:space-y-5 my-auto animate-in fade-in zoom-in-95 duration-200">
+          <div className={`max-w-xl w-full mx-auto ${isMobileLayout ? 'space-y-2.5' : 'space-y-3 sm:space-y-5'} my-auto animate-in fade-in zoom-in-95 duration-200`}>
             {/* Presentation Icon / Badge */}
-            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-blue-500/20 ring-2 sm:ring-4 ring-blue-500/10">
-              <Presentation className="w-6 h-6 sm:w-8 sm:h-8" />
+            <div className={`${isMobileLayout ? 'w-11 h-11 rounded-2xl' : 'w-12 h-12 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl'} bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-blue-500/20 ring-2 sm:ring-4 ring-blue-500/10`}>
+              <Presentation className={isMobileLayout ? 'w-5 h-5' : 'w-6 h-6 sm:w-8 sm:h-8'} />
             </div>
 
             <div className="space-y-1 sm:space-y-1.5">
@@ -1034,20 +1046,21 @@ export default function CoursePlayerEngine({
           </div>
         </div>
       ) : (
-      /* Main Content Area with Vertical Stepper on Left (Visible when hasStartedActivity === true) */
-      <div className="flex-1 w-full min-h-0 flex flex-row overflow-hidden relative">
-        {/* Left Vertical Stepper Controls & Progress Bar */}
-        <div className={`w-14 sm:w-16 shrink-0 border-r flex flex-row items-stretch select-none z-20 transition-colors ${
+      /* Main Content Area: Mobile = Left Vertical Stepper (maximizes stage space); Desktop & Tablet = Bottom Horizontal Stepper */
+      <div className={`flex-1 w-full min-h-0 flex ${isMobileLayout ? 'flex-row' : 'flex-col'} overflow-hidden relative`} data-device-layout={effectiveLayout}>
+        {/* Mobile Left Vertical Stepper Controls, Zoom Toggle & Vertical Progress Rail */}
+        {isMobileLayout && (
+        <div className={`w-14 shrink-0 border-r flex flex-row items-stretch select-none z-20 transition-colors ${
           isDarkMode ? 'border-slate-800/80 bg-slate-950/95' : 'border-slate-200 bg-white/95'
         }`}>
-          {/* Stepper Buttons Column: Back on Top, Step Count & Theme Toggle in Middle, Next on Bottom */}
-          <div className="flex-1 flex flex-col items-center justify-between py-2 sm:py-3 px-1 sm:px-1.5 min-h-0">
+          {/* Stepper Buttons Column: Back on Top, Theme + Zoom + Step Count in Middle, Next on Bottom */}
+          <div className="flex-1 flex flex-col items-center justify-between py-2 px-1 min-h-0">
             {/* 1. Back Button (Top) */}
             <button
               type="button"
               onClick={handlePrevStep}
               disabled={currentStepIndex === 0 || isCourseCompleted}
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold disabled:opacity-30 cursor-pointer transition-all border shadow-xs ${
+              className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold disabled:opacity-30 cursor-pointer transition-all border shadow-xs ${
                 isDarkMode 
                   ? 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800 hover:border-slate-700 active:scale-95' 
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 hover:border-slate-300 active:scale-95'
@@ -1058,8 +1071,36 @@ export default function CoursePlayerEngine({
               <span className="text-[9px] uppercase tracking-tighter scale-90">Back</span>
             </button>
 
-            {/* 2. Middle Section: Dark/Light Mode Switcher & Step Indicator */}
+            {/* 2. Middle Section: Zoom/Fit Toggle (Mobile-only), Theme Toggle & Step Indicator */}
             <div className="flex flex-col items-center justify-center gap-2 py-1 my-auto">
+              {/* Mobile Slide Zoom / Fit Toggle (Always visible on mobile sidebar; enabled on slide/photo steps) */}
+              {(() => {
+                const canZoomSlide = Boolean(currentItem.media && currentItem.media.type !== 'video');
+                return (
+                  <button
+                    type="button"
+                    disabled={!canZoomSlide}
+                    onClick={() => setIsMobileSlideZoomed(prev => !prev)}
+                    className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center transition-all border shadow-2xs disabled:opacity-35 disabled:cursor-not-allowed ${
+                      isMobileSlideZoomed && canZoomSlide
+                        ? 'bg-blue-600 text-white border-blue-500 shadow-blue-500/30 cursor-pointer active:scale-95'
+                        : isDarkMode
+                          ? 'bg-slate-900/90 text-blue-400 border-slate-800 hover:bg-slate-800 hover:border-slate-700 cursor-pointer active:scale-95'
+                          : 'bg-slate-100 text-blue-600 border-slate-200 hover:bg-slate-200 hover:border-slate-300 cursor-pointer active:scale-95'
+                    }`}
+                    title={
+                      !canZoomSlide
+                        ? 'Slide Zoom (available on slides & photos)'
+                        : isMobileSlideZoomed
+                          ? 'Fit Entire Slide'
+                          : 'Zoom In Slide'
+                    }
+                  >
+                    {isMobileSlideZoomed && canZoomSlide ? <ZoomOut size={15} /> : <ZoomIn size={15} />}
+                  </button>
+                );
+              })()}
+
               {/* Dark/Light Mode Button inside Sidebar */}
               <button
                 type="button"
@@ -1071,7 +1112,7 @@ export default function CoursePlayerEngine({
                 }`}
                 title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
               >
-                {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+                {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
               </button>
 
               {/* Step count indicator */}
@@ -1079,10 +1120,10 @@ export default function CoursePlayerEngine({
                 <span className={`text-[9px] uppercase font-bold tracking-wider ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
                   Step
                 </span>
-                <span className="text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 leading-tight">
+                <span className={`text-sm font-extrabold leading-tight ${isDarkMode ? 'text-blue-400' : 'text-blue-600'}`}>
                   {currentStepIndex + 1}
                 </span>
-                <span className="w-3.5 h-px bg-slate-300 dark:bg-slate-700 my-0.5" />
+                <span className={`w-3.5 h-px my-0.5 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
                 <span className={`text-[10px] font-semibold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
                   {timeline.length}
                 </span>
@@ -1101,14 +1142,14 @@ export default function CoursePlayerEngine({
                 isTakingFinalAssessment ||
                 (currentItem.kind === 'quiz' && currentItem.quiz?.type !== 'Essay' && !completedQuizScores[currentItem.quiz.id])
               }
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold shadow-xs hover:shadow-md transition-all active:scale-95 ${
+              className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold shadow-xs hover:shadow-md transition-all active:scale-95 ${
                 isCourseCompleted ||
                 isCurrentEssayPending ||
                 isCurrentQuizExhausted ||
                 isTakingSectionAssessment ||
                 isTakingFinalAssessment ||
                 (currentItem.kind === 'quiz' && currentItem.quiz?.type !== 'Essay' && !completedQuizScores[currentItem.quiz.id])
-                  ? 'bg-slate-700 cursor-not-allowed opacity-40 text-slate-300'
+                  ? (isDarkMode ? 'bg-slate-800 border border-slate-700 cursor-not-allowed opacity-50 text-slate-500' : 'bg-slate-200 border border-slate-300 cursor-not-allowed opacity-60 text-slate-400')
                   : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer ring-1 ring-blue-400/40'
               }`}
               title={
@@ -1135,7 +1176,9 @@ export default function CoursePlayerEngine({
           </div>
 
           {/* Thin Vertical Progress Line beside buttons */}
-          <div className="w-1.5 bg-slate-200 dark:bg-slate-900 flex flex-col shrink-0 border-l border-slate-300/40 dark:border-slate-800/80">
+          <div className={`w-1.5 flex flex-col shrink-0 border-l transition-colors ${
+            isDarkMode ? 'bg-slate-900 border-slate-800/80' : 'bg-slate-200 border-slate-300/60'
+          }`}>
             {timeline.map((item, idx) => {
               const isPassed = idx <= unlockedStepIndex;
               const isCurrent = idx === currentStepIndex;
@@ -1145,7 +1188,9 @@ export default function CoursePlayerEngine({
                 <div
                   key={item.timelineId || idx}
                   style={{ height: `${100 / timeline.length}%` }}
-                  className={`w-full border-b border-slate-300/60 dark:border-slate-950 transition-all ${
+                  className={`w-full border-b transition-all ${
+                    isDarkMode ? 'border-slate-950' : 'border-slate-300/60'
+                  } ${
                     isCurrent
                       ? 'bg-blue-500 ring-1 ring-blue-400 z-10'
                       : isFinal
@@ -1154,7 +1199,7 @@ export default function CoursePlayerEngine({
                           ? 'bg-amber-500'
                           : isPassed
                             ? 'bg-emerald-500'
-                            : 'bg-slate-300 dark:bg-slate-800'
+                            : isDarkMode ? 'bg-slate-800' : 'bg-slate-300'
                   }`}
                   title={`Step ${idx + 1}: ${item.kind === 'final_assessment' ? item.finalAssessment?.title : item.kind === 'section' ? item.section?.title : item.kind === 'quiz' ? item.quiz?.name : item.media?.name}`}
                 />
@@ -1162,9 +1207,10 @@ export default function CoursePlayerEngine({
             })}
           </div>
         </div>
+        )}
 
         {/* Main Content Stage with Vertical Auto-Scroll (Hidden when fitting) */}
-        <div className={`flex-1 min-w-0 h-full flex flex-col items-center justify-start p-2 sm:p-4 overflow-y-auto overflow-x-hidden custom-scrollbar relative transition-colors ${
+        <div className={`flex-1 min-w-0 h-full flex flex-col items-center justify-start ${isMobileLayout ? 'p-2.5' : isTabletLayout ? 'p-3' : 'p-4'} overflow-y-auto overflow-x-hidden custom-scrollbar relative transition-colors ${
           isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
         }`}>
         {/* 1. COURSE COMPLETED / FINAL GRADUATION SCREEN */}
@@ -1281,18 +1327,24 @@ export default function CoursePlayerEngine({
           </div>
         ) : failedFinalGate ? (
           /* 2. FINAL ASSESSMENT FAILURE HUB */
-          <div className="w-full max-w-2xl bg-slate-900 rounded-3xl border-2 border-purple-500 p-6 sm:p-8 shadow-2xl space-y-6 animate-in zoom-in-95 overflow-y-auto max-h-full custom-scrollbar my-auto">
+          <div className={`w-full max-w-2xl rounded-3xl border-2 border-purple-500 p-6 sm:p-8 shadow-2xl space-y-6 animate-in zoom-in-95 overflow-y-auto max-h-full custom-scrollbar my-auto transition-colors ${
+            isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'
+          }`}>
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-full bg-purple-950/60 border-2 border-purple-800 flex items-center justify-center mx-auto text-purple-400">
+              <div className={`w-16 h-16 rounded-full border-2 flex items-center justify-center mx-auto ${
+                isDarkMode ? 'bg-purple-950/60 border-purple-800 text-purple-400' : 'bg-purple-50 border-purple-200 text-purple-600'
+              }`}>
                 <Crown size={32} />
               </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-purple-400 bg-purple-950/80 px-3 py-1 rounded-full border border-purple-800">
+              <span className={`text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full border inline-block ${
+                isDarkMode ? 'text-purple-400 bg-purple-950/80 border-purple-800' : 'text-purple-700 bg-purple-50 border-purple-200'
+              }`}>
                 Final Assessment Milestone Required
               </span>
-              <h3 className="text-xl font-black text-white">
+              <h3 className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                 Final Assessment Score: {failedFinalGate.percentage}% ({failedFinalGate.score} / {failedFinalGate.maxScore} pts) (Required: {failedFinalGate.finalAssessment.requiredPassingScorePct}%)
               </h3>
-              <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
+              <p className={`text-xs max-w-lg mx-auto leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 {sectionsList.length >= 1 ? (
                   <span>
                     To complete the course and earn your certificate, you must pass this Final Assessment. You can jump back to review any section's learning materials and checkpoint, or restart the entire course from the beginning.
@@ -1306,7 +1358,9 @@ export default function CoursePlayerEngine({
               <button
                 type="button"
                 onClick={handleRestartEntireCourse}
-                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className={`w-full py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                }`}
               >
                 <RotateCcw size={14} />
                 <span>Restart Entire Course From Beginning</span>
@@ -1315,26 +1369,34 @@ export default function CoursePlayerEngine({
           </div>
         ) : failedSectionGate ? (
           /* 3. SECTION FAILURE GATE */
-          <div className="w-full max-w-xl bg-slate-900 rounded-3xl border-2 border-rose-500 p-6 sm:p-8 shadow-2xl space-y-6 animate-in zoom-in-95 my-auto">
+          <div className={`w-full max-w-xl rounded-3xl border-2 border-rose-500 p-6 sm:p-8 shadow-2xl space-y-6 animate-in zoom-in-95 my-auto transition-colors ${
+            isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'
+          }`}>
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-full bg-rose-950/60 border-2 border-rose-800 flex items-center justify-center mx-auto text-rose-400">
+              <div className={`w-16 h-16 rounded-full border-2 flex items-center justify-center mx-auto ${
+                isDarkMode ? 'bg-rose-950/60 border-rose-800 text-rose-400' : 'bg-rose-50 border-rose-200 text-rose-600'
+              }`}>
                 <AlertTriangle size={32} />
               </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-rose-400 bg-rose-950/80 px-3 py-1 rounded-full border border-rose-800">
+              <span className={`text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full border inline-block ${
+                isDarkMode ? 'text-rose-400 bg-rose-950/80 border-rose-800' : 'text-rose-700 bg-rose-50 border-rose-200'
+              }`}>
                 Section Mastery Requirement Not Met
               </span>
-              <h3 className="text-xl font-black text-white">
+              <h3 className={`text-xl font-black ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                 Score: {failedSectionGate.percentage}% ({failedSectionGate.score} / {failedSectionGate.maxScore} pts)
               </h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
+              <p className={`text-xs max-w-md mx-auto ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 You scored <strong>{failedSectionGate.percentage}%</strong> on the <strong>{failedSectionGate.section.title}</strong> checkpoint. A minimum score of <strong>{failedSectionGate.section.requiredPassingScorePct}%</strong> is required to unlock the next section.
               </p>
             </div>
 
             {renderAssessmentDetailedResults()}
 
-            <div className="p-4 bg-slate-950/80 rounded-2xl border border-slate-800 text-xs text-slate-400 space-y-1 text-center">
-              <span className="font-bold text-slate-300">Remedial Learning Path Active:</span>
+            <div className={`p-4 rounded-2xl border text-xs space-y-1 text-center ${
+              isDarkMode ? 'bg-slate-950/80 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}>
+              <span className={`font-bold ${isDarkMode ? 'text-slate-300' : 'text-slate-800'}`}>Remedial Learning Path Active:</span>
               <p>Review the lessons in this section and retake the checkpoint assessment to advance.</p>
             </div>
 
@@ -1350,7 +1412,9 @@ export default function CoursePlayerEngine({
               <button
                 type="button"
                 onClick={handleRestartSection}
-                className="w-full sm:flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border border-slate-700/80"
+                className={`w-full sm:flex-1 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700/80' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                }`}
               >
                 <BookOpen size={14} />
                 <span>Review Section Lessons ➔</span>
@@ -1404,30 +1468,34 @@ export default function CoursePlayerEngine({
               </div>
             </div>
           ) : (
-            <div className="w-full max-w-2xl bg-slate-900 rounded-2xl border border-purple-800 p-6 sm:p-8 shadow-xl space-y-6 my-auto">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+            <div className={`w-full max-w-2xl rounded-2xl border p-6 sm:p-8 shadow-xl space-y-6 my-auto transition-colors ${
+              isDarkMode ? 'bg-slate-900 border-purple-800 text-white' : 'bg-white border-purple-200 text-slate-900'
+            }`}>
+              <div className={`flex items-center justify-between border-b pb-4 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-purple-950/60 border border-purple-800 flex items-center justify-center text-purple-400">
+                  <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${
+                    isDarkMode ? 'bg-purple-950/60 border-purple-800 text-purple-400' : 'bg-purple-50 border-purple-200 text-purple-600'
+                  }`}>
                     <Crown size={26} />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider ${isDarkMode ? 'text-purple-400' : 'text-purple-600'}`}>
                       Final Capstone Milestone
                     </span>
-                    <h3 className="text-lg font-bold text-white">
+                    <h3 className={`text-lg font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                       {currentItem.finalAssessment.title}
                     </h3>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-slate-400 block">Required Grade:</span>
-                  <span className="text-sm font-extrabold text-purple-400">
+                  <span className={`text-xs block ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Required Grade:</span>
+                  <span className={`text-sm font-extrabold ${isDarkMode ? 'text-purple-400' : 'text-purple-600'}`}>
                     {currentItem.finalAssessment.requiredPassingScorePct}%
                   </span>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className={`text-xs leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 This comprehensive assessment verifies your mastery of all concepts in the course. Achieve at least {currentItem.finalAssessment.requiredPassingScorePct}% to graduate and earn your Certificate of Completion.
               </p>
 
@@ -1506,46 +1574,56 @@ export default function CoursePlayerEngine({
               </div>
             </div>
           ) : (
-            <div className="w-full max-w-2xl bg-slate-900 rounded-2xl border border-amber-800 p-6 sm:p-8 shadow-xl space-y-6 my-auto">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+            <div className={`w-full max-w-2xl rounded-2xl border p-6 sm:p-8 shadow-xl space-y-6 my-auto transition-colors ${
+              isDarkMode ? 'bg-slate-900 border-amber-800 text-white' : 'bg-white border-amber-200 text-slate-900'
+            }`}>
+              <div className={`flex items-center justify-between border-b pb-4 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-amber-950/60 border border-amber-800 flex items-center justify-center text-amber-400">
+                  <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${
+                    isDarkMode ? 'bg-amber-950/60 border-amber-800 text-amber-400' : 'bg-amber-50 border-amber-200 text-amber-600'
+                  }`}>
                     <ShieldCheck size={26} />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
                       Section Milestone Checkpoint
                     </span>
-                    <h3 className="text-lg font-bold text-white">
+                    <h3 className={`text-lg font-bold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                       {currentItem.section.title}
                     </h3>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-slate-400 block">Pass Requirement:</span>
-                  <span className="text-sm font-extrabold text-amber-400">
+                  <span className={`text-xs block ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Pass Requirement:</span>
+                  <span className={`text-sm font-extrabold ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}>
                     {currentItem.section.requiredPassingScorePct}%
                   </span>
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                    <Trophy size={14} className="text-amber-400" />
+              <div className={`p-4 rounded-xl border space-y-3 ${
+                isDarkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className={`text-xs font-bold flex items-center gap-1.5 ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                    <Trophy size={14} className={isDarkMode ? 'text-amber-400' : 'text-amber-500'} />
                     <span>{currentItem.section.assessmentQuizTitle || 'Section Mastery Assessment'}</span>
                   </h4>
-                  <span className="text-[10px] font-bold text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${
+                    isDarkMode ? 'text-amber-400 bg-amber-950/60 border-amber-800' : 'text-amber-700 bg-amber-50 border-amber-200'
+                  }`}>
                     Required Pass: {currentItem.section.requiredPassingScorePct}%
                   </span>
                 </div>
                 {sectionResults[currentItem.section.id]?.passed && (
-                  <div className="p-2.5 bg-emerald-950/60 border border-emerald-800/80 rounded-lg flex items-center justify-between text-xs">
-                    <span className="text-emerald-300 font-bold flex items-center gap-1.5">
-                      <CheckCircle2 size={14} className="text-emerald-400" />
+                  <div className={`p-2.5 border rounded-lg flex items-center justify-between text-xs ${
+                    isDarkMode ? 'bg-emerald-950/60 border-emerald-800/80' : 'bg-emerald-50 border-emerald-200'
+                  }`}>
+                    <span className={`font-bold flex items-center gap-1.5 ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                      <CheckCircle2 size={14} className={isDarkMode ? 'text-emerald-400' : 'text-emerald-600'} />
                       <span>Section Checkpoint Passed</span>
                     </span>
-                    <span className="text-emerald-400 font-extrabold">
+                    <span className={`font-extrabold ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
                       {sectionResults[currentItem.section.id]?.score} / {sectionResults[currentItem.section.id]?.maxScore} pts
                     </span>
                   </div>
@@ -1572,7 +1650,9 @@ export default function CoursePlayerEngine({
                       setSectionAssessmentCompletedState(null);
                       setIsTakingSectionAssessment(true);
                     }}
-                    className="w-full sm:w-auto py-3.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    className={`w-full sm:w-auto py-3.5 px-5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border ${
+                      isDarkMode ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    }`}
                   >
                     <RotateCcw size={13} />
                     <span>Retake</span>
@@ -1858,12 +1938,22 @@ export default function CoursePlayerEngine({
                   }}
                 />
               ) : (
-                <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
+                <div
+                  className={`relative w-full h-full ${
+                    isMobileLayout && isMobileSlideZoomed
+                      ? 'overflow-auto touch-pan-x touch-pan-y custom-scrollbar'
+                      : 'flex items-center justify-center overflow-hidden'
+                  }`}
+                >
                   <img
                     key={currentItem.media.id}
                     src={currentItem.media.url || (currentItem.media.filePath ? convertFileSrc(currentItem.media.filePath) : '')}
                     alt={currentItem.media.name}
-                    className="w-full h-full max-h-full max-w-full object-contain rounded-lg sm:rounded-xl shadow-xl select-none"
+                    className={
+                      isMobileLayout && isMobileSlideZoomed
+                        ? 'min-w-[180%] w-[180%] h-auto max-w-none rounded-lg shadow-xl select-none block'
+                        : 'w-full h-full max-h-full max-w-full object-contain rounded-lg sm:rounded-xl shadow-xl select-none'
+                    }
                     onError={async (e) => {
                       if (currentItem.media?.filePath) {
                         try {
@@ -1875,6 +1965,17 @@ export default function CoursePlayerEngine({
                       }
                     }}
                   />
+                  {/* Mobile Zoom Active Indicator */}
+                  {isMobileLayout && isMobileSlideZoomed && (
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileSlideZoomed(false)}
+                      className="fixed bottom-3 right-3 z-30 px-2.5 py-1.5 bg-blue-600/90 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold shadow-lg flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ZoomOut size={13} />
+                      <span>Fit Slide</span>
+                    </button>
+                  )}
                   {/* Subtle Floating Media Pill Label */}
                   <div className="absolute bottom-2 left-3 sm:left-4 px-2.5 py-1 bg-slate-950/80 backdrop-blur-md border border-slate-800/80 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-300 flex items-center gap-1.5 shadow-lg pointer-events-none">
                     {currentItem.media.type === 'slide' && <Presentation size={13} className="text-blue-400" />}
@@ -1886,6 +1987,133 @@ export default function CoursePlayerEngine({
           </div>
         ) : null}
         </div>
+
+        {/* Desktop & Tablet Bottom Horizontal Stepper Dock & Progress Bar */}
+        {!isMobileLayout && (
+          <div className="w-full shrink-0 flex flex-col select-none z-20">
+            {/* Horizontal Segmented Progress Bar */}
+            <div className={`w-full h-1.5 flex flex-row shrink-0 border-t transition-colors ${
+              isDarkMode ? 'bg-slate-900 border-slate-800/80' : 'bg-slate-200 border-slate-300/60'
+            }`}>
+              {timeline.map((item, idx) => {
+                const isPassed = idx <= unlockedStepIndex;
+                const isCurrent = idx === currentStepIndex;
+                const isSection = item.kind === 'section';
+                const isFinal = item.kind === 'final_assessment';
+                return (
+                  <div
+                    key={item.timelineId || idx}
+                    style={{ width: `${100 / timeline.length}%` }}
+                    className={`h-full border-r transition-all ${
+                      isDarkMode ? 'border-slate-950' : 'border-slate-300/60'
+                    } ${
+                      isCurrent
+                        ? 'bg-blue-500 ring-1 ring-blue-400 z-10'
+                        : isFinal
+                          ? 'bg-purple-600'
+                          : isSection
+                            ? 'bg-amber-500'
+                            : isPassed
+                              ? 'bg-emerald-500'
+                              : isDarkMode ? 'bg-slate-800' : 'bg-slate-300'
+                    }`}
+                    title={`Step ${idx + 1}: ${item.kind === 'final_assessment' ? item.finalAssessment?.title : item.kind === 'section' ? item.section?.title : item.kind === 'quiz' ? item.quiz?.name : item.media?.name}`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Bottom Controls Row */}
+            <div
+              className={`w-full border-t ${isTabletLayout ? 'px-4 py-2' : 'px-5 py-2.5'} flex items-center justify-between gap-3 transition-colors ${
+                isDarkMode ? 'border-slate-800/80 bg-slate-950/95' : 'border-slate-200 bg-white/95'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={handlePrevStep}
+                disabled={currentStepIndex === 0 || isCourseCompleted}
+                className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-30 cursor-pointer transition-all border shadow-xs active:scale-95 ${
+                  isDarkMode
+                    ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800 hover:border-slate-700'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 hover:border-slate-300'
+                }`}
+                title="Previous Step"
+              >
+                <ChevronLeft size={16} />
+                <span>Back</span>
+              </button>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsDarkMode(prev => !prev)}
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer border shadow-2xs ${
+                    isDarkMode
+                      ? 'bg-slate-900/90 text-amber-400 border-slate-800 hover:bg-slate-800 hover:border-slate-700'
+                      : 'bg-slate-100 text-blue-600 border-slate-200 hover:bg-slate-200 hover:border-slate-300'
+                  }`}
+                  title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                >
+                  {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
+                <div className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold tabular-nums transition-colors ${
+                  isDarkMode
+                    ? 'bg-slate-900 border-slate-800 text-slate-200'
+                    : 'bg-slate-100 border-slate-200 text-slate-700'
+                }`}>
+                  <span className={`mr-1.5 font-bold uppercase text-[10px] tracking-wider ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>Step</span>
+                  <span className={isDarkMode ? 'text-blue-400' : 'text-blue-600'}>{currentStepIndex + 1}</span>
+                  <span className={`mx-1 ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`}>/</span>
+                  <span>{timeline.length}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleNextStep}
+                disabled={
+                  isCourseCompleted ||
+                  isCurrentEssayPending ||
+                  isCurrentQuizExhausted ||
+                  isTakingSectionAssessment ||
+                  isTakingFinalAssessment ||
+                  (currentItem.kind === 'quiz' && currentItem.quiz?.type !== 'Essay' && !completedQuizScores[currentItem.quiz.id])
+                }
+                className={`flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all active:scale-95 ${
+                  isCourseCompleted ||
+                  isCurrentEssayPending ||
+                  isCurrentQuizExhausted ||
+                  isTakingSectionAssessment ||
+                  isTakingFinalAssessment ||
+                  (currentItem.kind === 'quiz' && currentItem.quiz?.type !== 'Essay' && !completedQuizScores[currentItem.quiz.id])
+                    ? (isDarkMode ? 'bg-slate-800 border border-slate-700 cursor-not-allowed opacity-50 text-slate-500' : 'bg-slate-200 border border-slate-300 cursor-not-allowed opacity-60 text-slate-400')
+                    : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer ring-1 ring-blue-400/40'
+                }`}
+                title={
+                  isCurrentEssayPending
+                    ? 'Submit Essay to Continue'
+                    : isCurrentQuizExhausted
+                      ? 'Section Review Required'
+                      : (currentItem.kind === 'quiz' && currentItem.quiz?.type !== 'Essay' && !completedQuizScores[currentItem.quiz.id])
+                        ? 'Complete Quiz to Continue'
+                        : (currentItem.kind === 'section' && !sectionResults[currentItem.section.id]?.passed && !isTakingSectionAssessment)
+                          ? 'Start Checkpoint Assessment'
+                          : (currentItem.kind === 'section' && sectionResults[currentItem.section.id]?.passed)
+                            ? 'Continue to Next Module'
+                            : (currentItem.kind === 'final_assessment' && !isTakingFinalAssessment)
+                              ? 'Start Final Capstone Assessment'
+                              : currentStepIndex === safeTimeline.length - 1
+                                ? 'Finish Course & View Certificate'
+                                : 'Next Step'
+                }
+              >
+                <span>{currentStepIndex === safeTimeline.length - 1 ? 'Finish' : 'Next'}</span>
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       )}
 
@@ -1951,47 +2179,6 @@ export default function CoursePlayerEngine({
         </div>
       )}
 
-      {/* Force Landscape Orientation Blocker for Android / Mobile devices */}
-      {isPortraitMobile && (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-lg flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in">
-          <div className="max-w-xs w-full flex flex-col items-center space-y-5">
-            {/* Animated Device Rotation Graphic */}
-            <div className="relative w-20 h-20 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-blue-500/20 animate-ping opacity-60"></div>
-              <div className="w-20 h-20 rounded-3xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400">
-                <Smartphone size={38} className="animate-spin-slow transition-transform" />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-xl font-extrabold text-white tracking-tight">
-                Please Rotate Your Device
-              </h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                For full-screen presentation slides, diagrams, and quizzes without black borders, please turn your phone horizontally to <strong className="text-blue-400">landscape mode</strong>.
-              </p>
-            </div>
-
-            <div className="pt-2 w-full">
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    if ((screen as any).orientation && typeof (screen as any).orientation.lock === 'function') {
-                      await (screen as any).orientation.lock('landscape');
-                    }
-                  } catch {}
-                  // If rotation was successful, the resize/orientationchange listener will close this overlay automatically
-                }}
-                className="w-full py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs rounded-xl shadow-lg shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCcw size={15} />
-                <span>Rotate to Landscape</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

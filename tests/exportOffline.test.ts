@@ -3,7 +3,7 @@ import { generateStandalonePlayerHtml } from '../src/services/standalonePlayerGe
 import { ProjectData } from '../src/services/projectService.ts';
 
 describe('Standalone Player Offline Bundle', () => {
-  it('generates fully self-contained HTML without external CDNs or Google Fonts', () => {
+  it('generates fully self-contained HTML without external CDNs or Google Fonts', async () => {
     const mockProject: ProjectData = {
       id: 'test-proj',
       title: 'Offline Course Test',
@@ -34,7 +34,7 @@ describe('Standalone Player Offline Bundle', () => {
       lastModified: Date.now(),
     };
 
-    const html = generateStandalonePlayerHtml(mockProject);
+    const html = await generateStandalonePlayerHtml(mockProject);
 
     // Verify external CDNs and fonts are NOT present
     expect(html).not.toContain('fonts.googleapis.com');
