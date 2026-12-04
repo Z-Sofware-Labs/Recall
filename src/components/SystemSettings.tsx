@@ -21,7 +21,7 @@ export default function SystemSettings({
   onCheckForUpdates,
   isCheckingUpdates = false,
 }: SystemSettingsProps) {
-  const [appVersion, setAppVersion] = useState<string>('1.4.0');
+  const [appVersion, setAppVersion] = useState<string>('1.4.1');
   const [isAutoSaveEnabled, setIsAutoSaveEnabled] = useState(true);
   const [autoSaveInterval, setAutoSaveInterval] = useState(5);
   const [defaultProjectDir, setDefaultProjectDir] = useState<string>('');

@@ -2,7 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import {
   Download, CheckCircle2, Globe, FolderArchive, Play, AlertCircle,
   Award, Layers, Rocket, Sun, Moon, Monitor, Sparkles, Compass,
-  ShieldCheck, Copy, Check, X, Film, BrainCircuit, Cpu, FileCode2
+  ShieldCheck, Copy, Check, X, Film, BrainCircuit, FileCode2
 } from 'lucide-react';
 import { ProjectData } from '../services/projectService';
 import { MediaItem } from '../types/media';
@@ -205,10 +205,6 @@ export default function ExportEngine({
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 Export Engine
               </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                <Cpu size={10} className="text-blue-500" />
-                Rust-Accelerated
-              </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Compile and package your course into a self-contained offline player or web-ready archive.

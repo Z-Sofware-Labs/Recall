@@ -298,7 +298,7 @@ export default function Dashboard({
                   Recall
                 </h2>
                 <span className="text-[11.5px] font-bold px-1.5 py-0.5 bg-blue-600 text-white rounded uppercase shadow-2xs">
-                  v1.4.0
+                  v1.4.1
                 </span>
               </div>
               <p className="text-[13.5px] text-blue-700 dark:text-sky-300 font-bold mt-0.5">
