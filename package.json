@@ -2,7 +2,7 @@
   "name": "recall",
   "author": "Z Software Labs",
   "license": "MIT",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "type": "module",
   "scripts": {
     "bundle:player": "tsx scripts/buildEngineBundle.ts",

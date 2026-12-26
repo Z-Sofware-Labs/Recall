@@ -215,6 +215,86 @@ export default function App() {
       return [...prev, savedQuiz];
     });
 
+    // Immediately propagate edits to every occurrence on the timeline
+    // (standalone quiz steps, section checkpoints, and final assessments)
+    setTimeline(prev => {
+      let changed = false;
+      const newPoints = savedQuiz.type === 'Essay' ? 0 : (savedQuiz.totalPoints || 10);
+
+      const nextTimeline = prev.map(item => {
+        if (item.kind === 'quiz' && item.quiz?.id === savedQuiz.id) {
+          changed = true;
+          return { ...item, quiz: savedQuiz };
+        }
+
+        if (item.kind === 'section' && item.section?.assessmentQuestions) {
+          let sectionChanged = false;
+          const updatedQuestions = item.section.assessmentQuestions.map(qItem => {
+            if (qItem.quizId === savedQuiz.id) {
+              sectionChanged = true;
+              return {
+                ...qItem,
+                quizName: savedQuiz.name,
+                quizType: savedQuiz.type,
+                points: newPoints,
+                prompt: savedQuiz.prompt,
+              };
+            }
+            return qItem;
+          });
+          if (sectionChanged) {
+            changed = true;
+            const questionTypes = Array.from(new Set<string>(updatedQuestions.map(q => q.quizType)));
+            const totalPoints = updatedQuestions.reduce((sum, q) => sum + q.points, 0);
+            return {
+              ...item,
+              section: {
+                ...item.section,
+                assessmentQuestions: updatedQuestions,
+                questionTypes,
+                totalAssessmentPoints: totalPoints || 30,
+              },
+            };
+          }
+        }
+
+        if (item.kind === 'final_assessment' && item.finalAssessment?.assessmentQuestions) {
+          let finalChanged = false;
+          const updatedQuestions = item.finalAssessment.assessmentQuestions.map(qItem => {
+            if (qItem.quizId === savedQuiz.id) {
+              finalChanged = true;
+              return {
+                ...qItem,
+                quizName: savedQuiz.name,
+                quizType: savedQuiz.type,
+                points: newPoints,
+                prompt: savedQuiz.prompt,
+              };
+            }
+            return qItem;
+          });
+          if (finalChanged) {
+            changed = true;
+            const questionTypes = Array.from(new Set<string>(updatedQuestions.map(q => q.quizType)));
+            const totalPoints = updatedQuestions.reduce((sum, q) => sum + q.points, 0);
+            return {
+              ...item,
+              finalAssessment: {
+                ...item.finalAssessment,
+                assessmentQuestions: updatedQuestions,
+                questionTypes,
+                totalAssessmentPoints: totalPoints || 50,
+              },
+            };
+          }
+        }
+
+        return item;
+      });
+
+      return changed ? nextTimeline : prev;
+    });
+
     setIsDirty(true);
     if (currentProject) {
       setCurrentProject(prev => prev ? ({

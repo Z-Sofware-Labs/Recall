@@ -180,7 +180,16 @@ function CourseOrganizer({
     let changed = false;
 
     const updatedTimeline = timeline.map(item => {
-      if (item.kind === 'section' && item.section) {
+      if (item.kind === 'quiz' && item.quiz) {
+        const matchingQuiz = quizMap.get(item.quiz.id);
+        if (matchingQuiz && matchingQuiz !== item.quiz) {
+          changed = true;
+          return {
+            ...item,
+            quiz: matchingQuiz,
+          };
+        }
+      } else if (item.kind === 'section' && item.section) {
         const questions = item.section.assessmentQuestions || [];
         let sectionQuestionsChanged = false;
         const resolvedQuestions = questions.map((qItem) => {
