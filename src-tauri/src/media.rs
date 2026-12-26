@@ -294,23 +294,38 @@ pub async fn optimize_images_batch(
     items: Vec<OptimizeImageRequest>,
 ) -> Result<Vec<OptimizeImageResult>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        items
-            .into_par_iter()
-            .map(|item| {
-                let mw = item.max_width.unwrap_or(1920);
-                let mh = item.max_height.unwrap_or(1080);
-                let q = item.quality.unwrap_or(82);
-                if item.input.starts_with("data:image/") {
-                    let (data_url, optimized) = optimize_single_data_url(&item.input, mw, mh, q);
-                    OptimizeImageResult { id: item.id, data_url, optimized }
-                } else {
-                    match optimize_single_file(&item.input, mw, mh, q) {
-                        Ok((data_url, optimized)) => OptimizeImageResult { id: item.id, data_url, optimized },
-                        Err(_) => OptimizeImageResult { id: item.id, data_url: item.input, optimized: false },
+        // Bound parallel image decoding to at most 3 threads to prevent RAM spikes
+        // from decoding many uncompressed 4K RGBA bitmaps simultaneously on 4GB machines.
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(3)
+            .build()
+            .ok();
+
+        let process = || {
+            items
+                .into_par_iter()
+                .map(|item| {
+                    let mw = item.max_width.unwrap_or(1920);
+                    let mh = item.max_height.unwrap_or(1080);
+                    let q = item.quality.unwrap_or(82);
+                    if item.input.starts_with("data:image/") {
+                        let (data_url, optimized) = optimize_single_data_url(&item.input, mw, mh, q);
+                        OptimizeImageResult { id: item.id, data_url, optimized }
+                    } else {
+                        match optimize_single_file(&item.input, mw, mh, q) {
+                            Ok((data_url, optimized)) => OptimizeImageResult { id: item.id, data_url, optimized },
+                            Err(_) => OptimizeImageResult { id: item.id, data_url: item.input, optimized: false },
+                        }
                     }
-                }
-            })
-            .collect()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        if let Some(p) = pool {
+            p.install(process)
+        } else {
+            process()
+        }
     })
     .await
     .map_err(|e| format!("Batch image optimization failed: {}", e))

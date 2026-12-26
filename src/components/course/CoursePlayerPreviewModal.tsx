@@ -58,7 +58,7 @@ export default function CoursePlayerPreviewModal({
       };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex flex-col overflow-hidden animate-in fade-in">
+    <div className="fixed inset-0 z-50 bg-slate-950/95 flex flex-col overflow-hidden animate-in fade-in">
       {/* Studio Preview Top Toolbar */}
       <div className="w-full shrink-0 px-4 py-2.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3">
         {/* Left: Title & Badge */}

@@ -96,9 +96,53 @@ export default function CoursePlayerEngine({
   // Mobile slide zoom toggle: false = Fit entire slide up front, true = Zoomed-in pannable view
   const [isMobileSlideZoomed, setIsMobileSlideZoomed] = useState(false);
 
+  // Active video Blob URL: converts large inline data:video/... URLs to a revocable Blob URL
+  // only for the active step and releases it immediately on step change to keep RAM low.
+  const [activeVideoBlobUrl, setActiveVideoBlobUrl] = useState<string | null>(null);
+
   useEffect(() => {
     setIsMobileSlideZoomed(false);
   }, [currentStepIndex, isMobileLayout]);
+
+  const activeMediaItem = timeline[currentStepIndex]?.media;
+  useEffect(() => {
+    const rawUrl = activeMediaItem?.type === 'video' ? activeMediaItem.url : undefined;
+    if (!rawUrl || !rawUrl.startsWith('data:')) {
+      setActiveVideoBlobUrl(null);
+      return;
+    }
+
+    let revoked = false;
+    let createdUrl: string | null = null;
+    try {
+      const commaIdx = rawUrl.indexOf(',');
+      if (commaIdx > 0) {
+        const header = rawUrl.slice(5, commaIdx);
+        const mime = header.split(';')[0] || 'video/mp4';
+        const binStr = atob(rawUrl.slice(commaIdx + 1));
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) {
+          bytes[i] = binStr.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: mime });
+        createdUrl = URL.createObjectURL(blob);
+        if (!revoked) {
+          setActiveVideoBlobUrl(createdUrl);
+        }
+      }
+    } catch {
+      setActiveVideoBlobUrl(null);
+    }
+
+    return () => {
+      revoked = true;
+      if (createdUrl) {
+        try {
+          URL.revokeObjectURL(createdUrl);
+        } catch {}
+      }
+    };
+  }, [activeMediaItem?.id, activeMediaItem?.type, activeMediaItem?.url]);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -1921,10 +1965,11 @@ export default function CoursePlayerEngine({
               {currentItem.media.type === 'video' ? (
                 <video
                   key={currentItem.media.id}
-                  src={currentItem.media.url || (currentItem.media.filePath ? convertFileSrc(currentItem.media.filePath) : '')}
+                  src={activeVideoBlobUrl || currentItem.media.url || (currentItem.media.filePath ? convertFileSrc(currentItem.media.filePath) : '')}
                   controls
                   autoPlay
                   playsInline
+                  preload="metadata"
                   className="w-full h-full max-h-full max-w-full object-contain rounded-lg sm:rounded-xl shadow-xl"
                   onError={async (e) => {
                     if (currentItem.media?.filePath) {
@@ -1949,6 +1994,7 @@ export default function CoursePlayerEngine({
                     key={currentItem.media.id}
                     src={currentItem.media.url || (currentItem.media.filePath ? convertFileSrc(currentItem.media.filePath) : '')}
                     alt={currentItem.media.name}
+                    decoding="async"
                     className={
                       isMobileLayout && isMobileSlideZoomed
                         ? 'min-w-[180%] w-[180%] h-auto max-w-none rounded-lg shadow-xl select-none block'
@@ -2119,7 +2165,7 @@ export default function CoursePlayerEngine({
 
       {/* Student Certificate Viewer Modal */}
       {isCertificateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/92 flex flex-col items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
           <div className="w-full max-w-2xl flex items-center justify-between pb-3 text-white shrink-0">
             <h3 className="text-sm sm:text-base font-bold flex items-center gap-2">
               <Award className="text-amber-400" size={20} />

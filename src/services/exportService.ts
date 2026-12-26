@@ -3,7 +3,7 @@ import { openPath } from '@tauri-apps/plugin-opener';
 import { save } from '@tauri-apps/plugin-dialog';
 import { ProjectData, getDefaultProjectDirectory } from './projectService';
 import { generateStandalonePlayerHtml } from './standalonePlayerGenerator';
-import { optimizeImageDataUrl, downloadImageAsDataUrl } from '../utils/imageUtils';
+import { optimizeImageDataUrl, optimizeImageFile } from '../utils/imageUtils';
 import { sanitizeFilename } from '../utils/filenameSanitizer';
 
 export interface ExportCourseOptions {
@@ -75,15 +75,19 @@ export async function downloadRemoteMediaForOffline(url: string, timeoutMs = 150
   });
 }
 
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp)$/i;
+
 /**
  * Resolves a media item into an embedded offline resource.
- * Downloads remote URLs, converts local files, and optimizes images.
+ * Uses single-pass Rust optimization for local/remote images and a shared deduplication cache
+ * to avoid loading or optimizing the same asset multiple times.
  */
 async function resolveMediaItem(
   mediaItem: any,
   contextName: string,
   shouldOptimizeImages = true,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  resolvedCache?: Map<string, string>
 ): Promise<void> {
   if (!mediaItem) return;
 
@@ -91,11 +95,30 @@ async function resolveMediaItem(
     throw new Error('Export cancelled by user.');
   }
 
-  // Remote HTTP(S) URL Handling: download and package locally for true offline guarantee
+  // Remote HTTP(S) URL Handling: download + optimize in a single Rust pass
   if (typeof mediaItem.url === 'string' && /^https?:\/\/(?!asset\.localhost)/i.test(mediaItem.url)) {
+    const cacheKey = `remote:${mediaItem.url}`;
+    const cached = resolvedCache?.get(cacheKey);
+    if (cached) {
+      mediaItem.url = cached;
+      delete mediaItem.filePath;
+      delete mediaItem.path;
+      return;
+    }
     try {
-      const downloaded = await downloadRemoteMediaForOffline(mediaItem.url, 20000, signal);
+      const downloaded = await invoke<string>('download_remote_media_as_data_url', {
+        url: mediaItem.url,
+        timeoutMs: 20000,
+        optimize: shouldOptimizeImages,
+        maxWidth: 1920,
+        maxHeight: 1080,
+        quality: 82,
+      });
+      resolvedCache?.set(cacheKey, downloaded);
       mediaItem.url = downloaded;
+      delete mediaItem.filePath;
+      delete mediaItem.path;
+      return;
     } catch (e: any) {
       console.warn(`Could not download remote media "${mediaItem.url}":`, e);
       // Keep remote url as fallback and notify user
@@ -117,16 +140,32 @@ async function resolveMediaItem(
     return;
   }
 
+  const pathCacheKey = `file:${targetPath}`;
+  const cachedFileDataUrl = resolvedCache?.get(pathCacheKey);
+  if (cachedFileDataUrl) {
+    mediaItem.url = cachedFileDataUrl;
+    delete mediaItem.filePath;
+    delete mediaItem.path;
+    return;
+  }
+
   try {
-    let dataUrl = await invoke<string>('load_media_data_url', { filePath: targetPath });
+    let dataUrl: string;
+    // Single-pass Rust disk read + resize + encode for local images (avoids 2x IPC roundtrip)
+    if (shouldOptimizeImages && IMAGE_EXT_REGEX.test(targetPath)) {
+      dataUrl = await optimizeImageFile(targetPath, 1920, 1080, 0.82);
+    } else {
+      dataUrl = await invoke<string>('load_media_data_url', { filePath: targetPath });
+      if (shouldOptimizeImages && dataUrl.startsWith('data:image/')) {
+        dataUrl = await optimizeImageDataUrl(dataUrl, 1920, 1080, 0.82);
+      }
+    }
+
     if (!dataUrl || !dataUrl.startsWith('data:')) {
-      throw new Error(`Invalid data URL returned by load_media_data_url`);
+      throw new Error(`Invalid data URL returned while embedding media`);
     }
 
-    if (shouldOptimizeImages && dataUrl.startsWith('data:image/')) {
-      dataUrl = await optimizeImageDataUrl(dataUrl, 1920, 1080, 0.82);
-    }
-
+    resolvedCache?.set(pathCacheKey, dataUrl);
     mediaItem.url = dataUrl;
     delete mediaItem.filePath;
     delete mediaItem.path;
@@ -169,10 +208,11 @@ export async function prepareProjectForExport(
   }
 
   const shouldOptimize = options.optimizeMedia !== false;
+  const resolvedCache = new Map<string, string>();
   const totalItems = (cloned.mediaItems?.length || 0) + (cloned.timeline?.length || 0);
   let processedItems = 0;
 
-  // Helper to execute tasks with a bounded concurrency pool (default 3 concurrent workers)
+  // Helper to execute tasks with a bounded concurrency pool (2 workers keeps peak RAM low on 4GB PCs)
   const runWithConcurrency = async <T>(
     items: T[],
     concurrency: number,
@@ -190,26 +230,26 @@ export async function prepareProjectForExport(
     await Promise.all(workers);
   };
 
-  // 1. Resolve media items with bounded concurrency
+  // 1. Resolve media items with bounded concurrency (2 workers) and deduplication cache
   if (Array.isArray(cloned.mediaItems)) {
     const activeMediaItems = cloned.mediaItems.filter(
       item => referencedMediaIds.size === 0 || referencedMediaIds.has(item.id) || (item.mediaId && referencedMediaIds.has(item.mediaId))
     );
 
-    await runWithConcurrency(activeMediaItems, 3, async (item, i) => {
-      await resolveMediaItem(item, item.name || `Media Item ${i + 1}`, shouldOptimize, options.signal);
+    await runWithConcurrency(activeMediaItems, 2, async (item, i) => {
+      await resolveMediaItem(item, item.name || `Media Item ${i + 1}`, shouldOptimize, options.signal, resolvedCache);
       processedItems++;
       options.onProgress?.(`Processing media asset ${processedItems}/${totalItems}`, Math.round((processedItems / Math.max(1, totalItems)) * 80));
     });
     cloned.mediaItems = activeMediaItems;
   }
 
-  // 2. Resolve timeline items with bounded concurrency
+  // 2. Resolve timeline items (reuses deduplicated cache so assets are never read/optimized twice)
   if (Array.isArray(cloned.timeline)) {
-    await runWithConcurrency(cloned.timeline, 3, async (step, i) => {
+    await runWithConcurrency(cloned.timeline, 2, async (step, i) => {
       if (step.media) {
         const stepTitle = step.media.name || (step as any).title || `Slide ${i + 1} Media`;
-        await resolveMediaItem(step.media, stepTitle, shouldOptimize, options.signal);
+        await resolveMediaItem(step.media, stepTitle, shouldOptimize, options.signal, resolvedCache);
         processedItems++;
         options.onProgress?.(`Processing media asset ${processedItems}/${totalItems}`, Math.round((processedItems / Math.max(1, totalItems)) * 80));
       }
@@ -222,7 +262,7 @@ export async function prepareProjectForExport(
       const quiz = cloned.quizActivities[i];
       if (quiz.data?.clickAnImage?.imageUrl) {
         const fakeMedia = { url: quiz.data.clickAnImage.imageUrl, name: `${quiz.name || 'Quiz'} Hotspot Image` };
-        await resolveMediaItem(fakeMedia, `${quiz.name || 'Quiz'} Hotspot Image`, shouldOptimize, options.signal);
+        await resolveMediaItem(fakeMedia, `${quiz.name || 'Quiz'} Hotspot Image`, shouldOptimize, options.signal, resolvedCache);
         quiz.data.clickAnImage.imageUrl = fakeMedia.url;
       }
     }
@@ -362,15 +402,21 @@ export async function exportCourseToWebZip(
   options.onProgress?.('Generating standalone HTML...', 70);
   const htmlContent = await generateStandalonePlayerHtml(preparedProject, options);
 
+  // Lightweight manifest without duplicating megabytes of Base64 media already embedded in index.html
   const courseDataJson = JSON.stringify(
     {
       title: preparedProject.title,
       id: preparedProject.id,
       createdAt: preparedProject.createdAt,
       lastModified: preparedProject.lastModified,
-      timeline: preparedProject.timeline,
-      quizActivities: preparedProject.quizActivities,
+      stepCount: preparedProject.timeline?.length || 0,
+      quizCount: preparedProject.quizActivities?.length || 0,
       mediaCount: preparedProject.mediaItems?.length || 0,
+      steps: (preparedProject.timeline || []).map((step, idx) => ({
+        index: idx + 1,
+        kind: step.kind,
+        title: step.media?.name || step.quiz?.name || step.section?.title || step.finalAssessment?.title || `Step ${idx + 1}`,
+      })),
     },
     null,
     2

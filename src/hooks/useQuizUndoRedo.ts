@@ -5,36 +5,50 @@ export interface UseQuizUndoRedoOptions {
   debounceMs?: number;
 }
 
+function safeClone<T>(value: T): T {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      // Fallback to JSON clone if value contains non-cloneable fields
+    }
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
 export function useQuizUndoRedo<T>(
   currentState: T,
   onApplyState: (state: T) => void,
   options?: UseQuizUndoRedoOptions
 ) {
-  const maxHistory = options?.maxHistory ?? 50;
-  const debounceMs = options?.debounceMs ?? 350;
+  // Cap default history to 25 snapshots to keep RAM low on image-heavy quizzes (e.g. ClickAnImage)
+  const maxHistory = options?.maxHistory ?? 25;
+  const debounceMs = options?.debounceMs ?? 400;
 
   const undoStackRef = useRef<T[]>([]);
   const redoStackRef = useRef<T[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
-  const lastRecordedStateRef = useRef<string>(JSON.stringify(currentState));
+  const lastCommittedStateRef = useRef<T>(safeClone(currentState));
+  const lastCommittedSerializedRef = useRef<string>(JSON.stringify(currentState));
   const debounceTimerRef = useRef<any>(null);
   const isApplyingHistoryRef = useRef<boolean>(false);
 
   // Immediately push previous state to undo stack before a major discrete action
   const recordSnapshot = useCallback((stateToRecord: T) => {
     if (isApplyingHistoryRef.current) return;
-    const serialized = JSON.stringify(stateToRecord);
-    if (serialized === lastRecordedStateRef.current) return;
-
     try {
-      undoStackRef.current.push(JSON.parse(lastRecordedStateRef.current));
+      const serialized = JSON.stringify(stateToRecord);
+      if (serialized === lastCommittedSerializedRef.current) return;
+
+      undoStackRef.current.push(lastCommittedStateRef.current);
       if (undoStackRef.current.length > maxHistory) {
         undoStackRef.current.shift();
       }
       redoStackRef.current = [];
-      lastRecordedStateRef.current = serialized;
+      lastCommittedStateRef.current = safeClone(stateToRecord);
+      lastCommittedSerializedRef.current = serialized;
       setCanUndo(true);
       setCanRedo(false);
     } catch {
@@ -42,15 +56,12 @@ export function useQuizUndoRedo<T>(
     }
   }, [maxHistory]);
 
-  // Track state changes automatically with debouncing for typing
+  // Track state changes with debounced serialization so typing never blocks the main thread
   useEffect(() => {
     if (isApplyingHistoryRef.current) {
       isApplyingHistoryRef.current = false;
       return;
     }
-
-    const serialized = JSON.stringify(currentState);
-    if (serialized === lastRecordedStateRef.current) return;
 
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
@@ -58,12 +69,16 @@ export function useQuizUndoRedo<T>(
 
     debounceTimerRef.current = setTimeout(() => {
       try {
-        undoStackRef.current.push(JSON.parse(lastRecordedStateRef.current));
+        const serialized = JSON.stringify(currentState);
+        if (serialized === lastCommittedSerializedRef.current) return;
+
+        undoStackRef.current.push(lastCommittedStateRef.current);
         if (undoStackRef.current.length > maxHistory) {
           undoStackRef.current.shift();
         }
         redoStackRef.current = [];
-        lastRecordedStateRef.current = serialized;
+        lastCommittedStateRef.current = safeClone(currentState);
+        lastCommittedSerializedRef.current = serialized;
         setCanUndo(true);
         setCanRedo(false);
       } catch {
@@ -86,15 +101,16 @@ export function useQuizUndoRedo<T>(
     }
 
     const previousState = undoStackRef.current.pop()!;
-    redoStackRef.current.push(JSON.parse(JSON.stringify(currentState)));
+    redoStackRef.current.push(safeClone(currentState));
 
-    lastRecordedStateRef.current = JSON.stringify(previousState);
+    lastCommittedStateRef.current = previousState;
+    lastCommittedSerializedRef.current = JSON.stringify(previousState);
     isApplyingHistoryRef.current = true;
 
     setCanUndo(undoStackRef.current.length > 0);
     setCanRedo(true);
 
-    onApplyState(previousState);
+    onApplyState(safeClone(previousState));
   }, [currentState, onApplyState]);
 
   const handleRedo = useCallback(() => {
@@ -105,15 +121,16 @@ export function useQuizUndoRedo<T>(
     }
 
     const nextState = redoStackRef.current.pop()!;
-    undoStackRef.current.push(JSON.parse(JSON.stringify(currentState)));
+    undoStackRef.current.push(safeClone(currentState));
 
-    lastRecordedStateRef.current = JSON.stringify(nextState);
+    lastCommittedStateRef.current = nextState;
+    lastCommittedSerializedRef.current = JSON.stringify(nextState);
     isApplyingHistoryRef.current = true;
 
     setCanUndo(true);
     setCanRedo(redoStackRef.current.length > 0);
 
-    onApplyState(nextState);
+    onApplyState(safeClone(nextState));
   }, [currentState, onApplyState]);
 
   // Global Keyboard shortcuts: Ctrl+Z for Undo, Ctrl+Y / Ctrl+Shift+Z / ⌘Shift+Z for Redo

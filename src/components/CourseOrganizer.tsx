@@ -2212,7 +2212,7 @@ function CourseOrganizer({
                           {item.type === 'video' ? (
                             <div className="relative w-full h-full flex items-center justify-center bg-slate-900 pointer-events-none">
                               {item.thumbnailUrl ? (
-                                <img src={item.thumbnailUrl} alt={item.name} className="w-full h-full object-cover opacity-85 select-none" draggable={false} />
+                                <img src={item.thumbnailUrl} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover opacity-85 select-none" draggable={false} />
                               ) : (
                                 <div className="w-full h-full bg-slate-900 flex items-center justify-center text-slate-500">
                                   <Video size={24} />
@@ -2223,11 +2223,11 @@ function CourseOrganizer({
                               </div>
                             </div>
                           ) : (
-                            <img src={item.thumbnailUrl || item.url} alt={item.name} className="w-full h-full object-cover pointer-events-none select-none" draggable={false} />
+                            <img src={item.thumbnailUrl || item.url} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover pointer-events-none select-none" draggable={false} />
                           )}
 
                           {/* Type Badge */}
-                          <div className="absolute top-1.5 left-1.5 z-10 flex items-center gap-1 bg-black/75 backdrop-blur-xs text-white px-1.5 py-0.5 rounded text-[9px] font-semibold">
+                          <div className="absolute top-1.5 left-1.5 z-10 flex items-center gap-1 bg-black/80 text-white px-1.5 py-0.5 rounded text-[9px] font-semibold">
                             {item.type === 'slide' && <Presentation size={9} className="text-blue-400" />}
                             {item.type === 'photo' && <ImageIcon size={9} className="text-emerald-400" />}
                             {item.type === 'video' && <Video size={9} className="text-purple-400" />}
@@ -3153,7 +3153,7 @@ function CourseOrganizer({
                           ) : media?.type === 'video' ? (
                             <div className="relative w-full h-full flex items-center justify-center bg-slate-900 pointer-events-none">
                               {media.thumbnailUrl ? (
-                                <img src={media.thumbnailUrl} alt={media.name} className="w-full h-full object-cover opacity-85 select-none" draggable={false} />
+                                <img src={media.thumbnailUrl} alt={media.name} loading="lazy" decoding="async" className="w-full h-full object-cover opacity-85 select-none" draggable={false} />
                               ) : (
                                 <div className="w-full h-full bg-slate-900 flex items-center justify-center text-slate-500">
                                   <Video size={24} />
@@ -3164,11 +3164,11 @@ function CourseOrganizer({
                               </div>
                             </div>
                           ) : media ? (
-                            <img src={media.thumbnailUrl || media.url} alt={media.name} className="w-full h-full object-cover" />
+                            <img src={media.thumbnailUrl || media.url} alt={media.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                           ) : null}
 
                           {/* Dimmed Overlay on Hover with Preview Action */}
-                          <div className="absolute inset-0 z-20 bg-black/70 backdrop-blur-xs opacity-0 group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-all duration-150 p-2">
+                          <div className="absolute inset-0 z-20 bg-black/75 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-opacity duration-150 p-2">
                             {isQuiz && item.quiz ? (
                               <button
                                 onClick={(e) => {
@@ -3646,9 +3646,9 @@ function CourseOrganizer({
 
             <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
               {previewMedia.type === 'video' ? (
-                <video src={previewMedia.url} controls autoPlay className="w-full h-full object-contain" />
+                <video src={previewMedia.url} controls autoPlay preload="metadata" className="w-full h-full object-contain" />
               ) : (
-                <img src={previewMedia.url} alt={previewMedia.name} className="w-full h-full object-contain" />
+                <img src={previewMedia.url} alt={previewMedia.name} decoding="async" className="w-full h-full object-contain" />
               )}
             </div>
 
