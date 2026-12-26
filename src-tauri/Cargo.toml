@@ -1,6 +1,6 @@
 [package]
 name = "recall"
-version = "1.4.1"
+version = "1.4.2"
 description = "Recall Desktop App"
 authors = ["Z Software Labs"]
 license = "MIT"

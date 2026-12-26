@@ -12,7 +12,7 @@ export default function AboutDialog({
   onClose: () => void; 
   onCheckForUpdates?: () => void;
 }) {
-  const [appVersion, setAppVersion] = useState<string>('1.4.1');
+  const [appVersion, setAppVersion] = useState<string>('1.4.2');
 
   useEffect(() => {
     async function fetchVer() {
